@@ -38,7 +38,7 @@ export default function StaffView({ selectedBranch }) {
 
   // Form states for New Staff Member
   const [nameInput, setNameInput] = useState('');
-  const [roleInput, setRoleInput] = useState('Master Filter Coffee Barista');
+  const [roleInput, setRoleInput] = useState('');
   const [shiftType, setShiftType] = useState('Morning');
   const [startTime, setStartTime] = useState('06:30 AM');
   const [endTime, setEndTime] = useState('03:30 PM');
@@ -123,7 +123,7 @@ export default function StaffView({ selectedBranch }) {
 
   const handleAddStaff = async (e) => {
     e.preventDefault();
-    if (isSaving || !nameInput.trim() || !phoneInput.trim()) return;
+    if (isSaving || !nameInput.trim() || !roleInput.trim() || !phoneInput.trim()) return;
 
     const formattedSchedule = `${shiftType} (${startTime} - ${endTime})`;
     const formattedPhone = phoneInput.trim().startsWith('+91') ? phoneInput.trim() : `+91 ${phoneInput.trim()}`;
@@ -131,7 +131,7 @@ export default function StaffView({ selectedBranch }) {
 
     const payload = {
       name: nameInput.trim(),
-      role: roleInput,
+      role: roleInput.trim(),
       shift: formattedSchedule,
       shiftType,
       startTime,
@@ -156,6 +156,7 @@ export default function StaffView({ selectedBranch }) {
 
       // Close modal and reset fields ONLY AFTER successful save
       setNameInput('');
+      setRoleInput('');
       setPhoneInput('');
       setPayInput('');
       setShiftType('Morning');
@@ -472,18 +473,15 @@ export default function StaffView({ selectedBranch }) {
               </div>
 
               <div>
-                <label className="font-extrabold text-[#11291f] block mb-1.5">Role / Designation</label>
-                <select
+                <label className="font-extrabold text-[#11291f] block mb-1.5">Role / Designation *</label>
+                <input
+                  type="text"
+                  required
                   value={roleInput}
                   onChange={(e) => setRoleInput(e.target.value)}
-                  className={`w-full px-3 py-2.5 bg-white border border-[#cabb9e] rounded-xl font-bold text-[#11291f] focus:ring-2 ${isBrownBranch ? 'focus:ring-[#7A4325]' : 'focus:ring-[#0f3823]'}`}
-                >
-                  <option value="Master Filter Coffee Barista">Master Filter Coffee Barista</option>
-                  <option value="Head Tiffin Chef">Head Tiffin Chef</option>
-                  <option value="POS Cashier & Billing">POS Cashier & Billing</option>
-                  <option value="Kitchen Helper & Steward">Kitchen Helper & Steward</option>
-                  <option value="Assistant Store Manager">Assistant Store Manager</option>
-                </select>
+                  placeholder="e.g. Barista, Chef, Cashier, Helper"
+                  className={`w-full px-3.5 py-2.5 bg-white border border-[#cabb9e] rounded-xl font-bold text-[#11291f] focus:ring-2 ${isBrownBranch ? 'focus:ring-[#7A4325]' : 'focus:ring-[#0f3823]'}`}
+                />
               </div>
 
               {/* Shift / Working Schedule Section */}

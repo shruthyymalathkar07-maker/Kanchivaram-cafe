@@ -59,6 +59,7 @@ export default function POSBillingView({
   const [localCustomProducts, setLocalCustomProducts] = useState([]);
   const [isEditPricesModalOpen, setIsEditPricesModalOpen] = useState(false);
   const [diningChoiceDish, setDiningChoiceDish] = useState(null);
+  const [selectedAddonIndices, setSelectedAddonIndices] = useState([]);
 
   // Dish Prices State (Persisted for dishes like CurryLeaf Rice and Avarakai Rice)
   const [dishPrices, setDishPrices] = useState(() => {
@@ -404,9 +405,12 @@ export default function POSBillingView({
     }
   };
 
-  const handleProductUpdated = (updatedProd) => {
+  const handleProductUpdated = async (updatedProd) => {
     if (!updatedProd) return;
-    setLocalCustomProducts(prev => prev.map(p => p.id === updatedProd.id ? updatedProd : p));
+    setLocalCustomProducts(prev => prev.map(p => p.id === updatedProd.id ? { ...p, ...updatedProd, price: updatedProd.dineInPrice ?? p.price } : p));
+    if (onProductCreated) {
+      await onProductCreated(updatedProd);
+    }
   };
 
   const handleProductDeleted = (deletedProdId) => {
@@ -416,6 +420,12 @@ export default function POSBillingView({
     setCart(prev => prev.filter(p => p.id !== deletedProdId));
   };
 
+  // Helper to get active configured add-ons on a dish
+  const getActiveAddons = (product) => {
+    if (!product || !Array.isArray(product.addons)) return [];
+    return product.addons.filter(a => a && a.isAvailable !== false && a.name && String(a.name).trim());
+  };
+
   // Cart operations
   const handleSelectProductForCart = (product) => {
     if (!product) return;
@@ -423,18 +433,28 @@ export default function POSBillingView({
       handleOpenPriceModal(null, product);
       return;
     }
-    if (TAKEAWAY_PACKING_CATEGORY_IDS.has(product.categoryId)) {
+    const activeAddons = getActiveAddons(product);
+    if (TAKEAWAY_PACKING_CATEGORY_IDS.has(product.categoryId) || activeAddons.length > 0) {
+      setSelectedAddonIndices([]);
       setDiningChoiceDish(product);
     } else {
-      addToCart(product, 'DINE_IN');
+      addToCart(product, 'DINE_IN', []);
     }
   };
 
-  const addToCart = (product, orderMode = 'DINE_IN') => {
+  const addToCart = (product, orderMode = 'DINE_IN', chosenAddons = []) => {
     const isTakeawayEligible = TAKEAWAY_PACKING_CATEGORY_IDS.has(product.categoryId);
     const effectiveMode = orderMode === 'TAKEAWAY' && isTakeawayEligible ? 'TAKEAWAY' : 'DINE_IN';
     const packingFee = effectiveMode === 'TAKEAWAY' ? Math.max(0, Number(product.takeawayPackingCharge || 0)) : 0;
-    const cartKey = `${product.id}__${effectiveMode}`;
+    const addonsList = Array.isArray(chosenAddons) ? chosenAddons : [];
+    const addonsTotal = addonsList.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+    const baseUnitPrice = Number(product.dineInPrice || product.price || 0);
+    const effectiveUnitPrice = baseUnitPrice + addonsTotal;
+    const addonKey = addonsList.map(a => a.name).sort().join('|');
+    const displayName = addonsList.length > 0
+      ? `${product.name} (+ ${addonsList.map(a => a.name).join(', ')})`
+      : product.name;
+    const cartKey = `${product.id}__${effectiveMode}__${addonKey}`;
 
     setCart(prev => {
       const existing = prev.find(item => (item.cartKey || item.id) === cartKey);
@@ -445,7 +465,21 @@ export default function POSBillingView({
             : item
         );
       }
-      return [...prev, { ...product, cartKey, orderMode: effectiveMode, packingFee, quantity: 1 }];
+      return [
+        ...prev,
+        {
+          ...product,
+          name: displayName,
+          baseName: product.name,
+          price: effectiveUnitPrice,
+          dineInPrice: effectiveUnitPrice,
+          selectedAddons: addonsList,
+          cartKey,
+          orderMode: effectiveMode,
+          packingFee,
+          quantity: 1
+        }
+      ];
     });
   };
 
@@ -455,7 +489,8 @@ export default function POSBillingView({
       if (!target || !TAKEAWAY_PACKING_CATEGORY_IDS.has(target.categoryId)) return prev;
       const nextMode = target.orderMode === 'TAKEAWAY' ? 'DINE_IN' : 'TAKEAWAY';
       const nextPackingFee = nextMode === 'TAKEAWAY' ? Math.max(0, Number(target.takeawayPackingCharge || 0)) : 0;
-      const nextKey = `${target.id}__${nextMode}`;
+      const addonKey = (target.selectedAddons || []).map(a => a.name).sort().join('|');
+      const nextKey = `${target.id}__${nextMode}__${addonKey}`;
       const existingNext = prev.find(item => (item.cartKey || item.id) === nextKey);
 
       if (existingNext) {
@@ -778,10 +813,10 @@ export default function POSBillingView({
                 ? 'bg-[#f4ebd9] hover:bg-[#ebdcc8] text-[#3E2312] border-[#C69A4B] shadow-xs hover:scale-[1.02]'
                 : 'bg-[#f4ebd9] hover:bg-[#ebdcc8] text-[#0f3823] border-[#cabb9e] shadow-xs hover:scale-[1.02]'
             }`}
-            title="Edit Menu Prices, Delivery Rates & Takeaway Packing Charges"
+            title="Edit Menu Prices, Packing Charges & Add-ons"
           >
-            <IndianRupee className="w-3.5 h-3.5" />
-            <span>Edit Prices</span>
+            <Edit2 className="w-3.5 h-3.5" />
+            <span>Edit Menu</span>
           </button>
         </div>
       </div>
@@ -1596,22 +1631,37 @@ export default function POSBillingView({
       )}
 
       {/* ========================================================================= */}
-      {/* DINE-IN vs TAKEAWAY / PARCEL 1-TAP CHOICE MODAL (7 PACKING CATEGORIES)    */}
+      {/* DINE-IN / TAKEAWAY & ADD-ONS SELECTION MODAL                              */}
       {/* ========================================================================= */}
-      {diningChoiceDish && typeof document !== 'undefined' && createPortal(
+      {diningChoiceDish && typeof document !== 'undefined' && createPortal((() => {
+        const activeAddons = getActiveAddons(diningChoiceDish);
+        const isTakeawayCat = TAKEAWAY_PACKING_CATEGORY_IDS.has(diningChoiceDish.categoryId);
+        const chosenAddons = activeAddons.filter((_, idx) => selectedAddonIndices.includes(idx));
+        const addonsTotal = chosenAddons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+        const basePrice = Number(diningChoiceDish.price || 0);
+        const itemWithAddonsTotal = basePrice + addonsTotal;
+        const takeawayPackAmt = isTakeawayCat ? Number(diningChoiceDish.takeawayPackingCharge || 0) : 0;
+
+        return (
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) setDiningChoiceDish(null);
           }}
           className="fixed inset-0 z-[9996] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn"
         >
-          <div className="bg-[#fdfbf7] border-2 border-[#cabb9e] rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl text-[#11291f]">
-            <div className={`px-4 py-3.5 text-white flex items-center justify-between ${
+          <div className="bg-[#fdfbf7] border-2 border-[#cabb9e] rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl text-[#11291f] max-h-[90vh] flex flex-col">
+            <div className={`px-4 py-3.5 text-white flex items-center justify-between shrink-0 ${
               isBrownBranch ? 'bg-[#3E2312]' : 'bg-[#0f3823]'
             }`}>
               <div className="min-w-0">
                 <h3 className="text-sm font-serif font-black truncate">{diningChoiceDish.name}</h3>
-                <p className="text-[11px] text-white/80">Select Order Type for Billing</p>
+                <p className="text-[11px] text-white/80">
+                  {activeAddons.length > 0 && isTakeawayCat
+                    ? 'Select Extras & Order Type'
+                    : activeAddons.length > 0
+                      ? 'Select Optional Add-ons / Extras'
+                      : 'Select Order Type for Billing'}
+                </p>
               </div>
               <button
                 type="button"
@@ -1622,7 +1672,7 @@ export default function POSBillingView({
               </button>
             </div>
 
-            <div className="p-4 space-y-3">
+            <div className="p-4 space-y-3 overflow-y-auto">
               <div className="flex items-center gap-3 p-2.5 bg-[#f4ebd9] rounded-xl border border-[#ded4c5]">
                 <img
                   src={diningChoiceDish.image}
@@ -1633,69 +1683,128 @@ export default function POSBillingView({
                 <div className="min-w-0">
                   <p className="text-xs font-black text-[#11291f] truncate">{diningChoiceDish.name}</p>
                   <p className="text-[11px] text-[#557361] font-bold">
-                    {diningChoiceDish.categoryName || diningChoiceDish.category} • Base Price: ₹{Number(diningChoiceDish.price || 0).toFixed(2)}
+                    {diningChoiceDish.categoryName || diningChoiceDish.category} • Base: ₹{basePrice.toFixed(2)}
+                    {addonsTotal > 0 && <span className="text-emerald-800"> (+₹{addonsTotal.toFixed(2)} extras)</span>}
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5">
+              {/* Optional Add-ons / Extras Checkboxes */}
+              {activeAddons.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[10.5px] font-black uppercase tracking-wider text-[#456351] flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 text-[#0f3823]" />
+                    <span>Optional Add-ons / Extras</span>
+                  </p>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                    {activeAddons.map((addon, idx) => {
+                      const isChecked = selectedAddonIndices.includes(idx);
+                      return (
+                        <label
+                          key={addon.id || idx}
+                          className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border cursor-pointer transition-all text-xs ${
+                            isChecked
+                              ? 'bg-emerald-50 border-emerald-500 text-[#11291f]'
+                              : 'bg-white border-[#ded4c5] hover:bg-[#faf6ee] text-[#11291f]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => {
+                                setSelectedAddonIndices(prev =>
+                                  prev.includes(idx) ? prev.filter(i => i !== idx) : [...prev, idx]
+                                );
+                              }}
+                              className="w-4 h-4 accent-[#0f3823] rounded cursor-pointer shrink-0"
+                            />
+                            <span className="font-bold truncate">{addon.name}</span>
+                          </div>
+                          <span className="font-mono font-black text-emerald-800 shrink-0">
+                            +₹{Number(addon.price || 0).toFixed(2)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {isTakeawayCat ? (
+                <div className="grid grid-cols-1 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addToCart(diningChoiceDish, 'DINE_IN', chosenAddons);
+                      setDiningChoiceDish(null);
+                    }}
+                    className={`w-full p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition-all cursor-pointer ${
+                      isBrownBranch
+                        ? 'bg-[#faf6ee] hover:bg-[#f0dfc8] border-[#3E2312]/40'
+                        : 'bg-emerald-50/70 hover:bg-emerald-100/80 border-[#0f3823]/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className={`p-2 rounded-xl text-white ${isBrownBranch ? 'bg-[#3E2312]' : 'bg-[#0f3823]'}`}>
+                        <Utensils className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-black text-[#11291f]">Dine-In (In Café)</p>
+                        <p className="text-[10.5px] text-[#557361] font-bold">No packing charge (₹0)</p>
+                      </div>
+                    </div>
+                    <span className="font-mono font-black text-sm text-[#0f3823]">
+                      ₹{itemWithAddonsTotal.toFixed(2)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addToCart(diningChoiceDish, 'TAKEAWAY', chosenAddons);
+                      setDiningChoiceDish(null);
+                    }}
+                    className="w-full p-3.5 rounded-2xl border-2 border-amber-400 bg-amber-50/70 hover:bg-amber-100/80 text-left flex items-center justify-between transition-all cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2 rounded-xl bg-amber-600 text-white">
+                        <ShoppingBag className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-black text-[#11291f]">Takeaway / Parcel</p>
+                        <p className="text-[10.5px] text-amber-900 font-bold">
+                          {takeawayPackAmt > 0
+                            ? `Includes +₹${takeawayPackAmt.toFixed(2)} parcel packing`
+                            : 'Packing: ₹0.00 (Set anytime in Edit Menu)'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono font-black text-sm text-amber-950">
+                      ₹{(itemWithAddonsTotal + takeawayPackAmt).toFixed(2)}
+                    </span>
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
                   onClick={() => {
-                    addToCart(diningChoiceDish, 'DINE_IN');
+                    addToCart(diningChoiceDish, 'DINE_IN', chosenAddons);
                     setDiningChoiceDish(null);
                   }}
-                  className={`w-full p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition-all cursor-pointer ${
-                    isBrownBranch
-                      ? 'bg-[#faf6ee] hover:bg-[#f0dfc8] border-[#3E2312]/40'
-                      : 'bg-emerald-50/70 hover:bg-emerald-100/80 border-[#0f3823]/40'
+                  className={`w-full py-3 px-4 rounded-2xl text-white font-black text-xs shadow-md flex items-center justify-between cursor-pointer transition-all ${
+                    isBrownBranch ? 'bg-[#3E2312] hover:bg-[#542A16]' : 'bg-[#0f3823] hover:bg-[#194c31]'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5">
-                    <div className={`p-2 rounded-xl text-white ${isBrownBranch ? 'bg-[#3E2312]' : 'bg-[#0f3823]'}`}>
-                      <Utensils className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-black text-[#11291f]">Dine-In (In Café)</p>
-                      <p className="text-[10.5px] text-[#557361] font-bold">No packing charge (₹0)</p>
-                    </div>
-                  </div>
-                  <span className="font-mono font-black text-sm text-[#0f3823]">
-                    ₹{Number(diningChoiceDish.price || 0).toFixed(2)}
-                  </span>
+                  <span>Add to Cart</span>
+                  <span className="font-mono font-black text-sm">₹{itemWithAddonsTotal.toFixed(2)}</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    addToCart(diningChoiceDish, 'TAKEAWAY');
-                    setDiningChoiceDish(null);
-                  }}
-                  className="w-full p-3.5 rounded-2xl border-2 border-amber-400 bg-amber-50/70 hover:bg-amber-100/80 text-left flex items-center justify-between transition-all cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 rounded-xl bg-amber-600 text-white">
-                      <ShoppingBag className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-black text-[#11291f]">Takeaway / Parcel</p>
-                      <p className="text-[10.5px] text-amber-900 font-bold">
-                        {Number(diningChoiceDish.takeawayPackingCharge || 0) > 0
-                          ? `Includes +₹${Number(diningChoiceDish.takeawayPackingCharge).toFixed(2)} parcel packing`
-                          : 'Packing: ₹0.00 (Set anytime in Edit Prices)'}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="font-mono font-black text-sm text-amber-950">
-                    ₹{(Number(diningChoiceDish.price || 0) + Number(diningChoiceDish.takeawayPackingCharge || 0)).toFixed(2)}
-                  </span>
-                </button>
-              </div>
+              )}
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+        </div>
+        );
+      })(), document.body)}
 
       {/* ========================================================================= */}
       {/* ADD NEW MENU ITEM MODAL DIRECTLY FROM POS                                 */}
@@ -1715,7 +1824,7 @@ export default function POSBillingView({
       />
 
       {/* ========================================================================= */}
-      {/* EDIT ALL MENU PRICES & TAKEAWAY PACKING MODAL                             */}
+      {/* EDIT MENU (PRICES, PACKING & ADD-ONS) MODAL                               */}
       {/* ========================================================================= */}
       <EditPricesModal
         isOpen={isEditPricesModalOpen}
@@ -1723,6 +1832,10 @@ export default function POSBillingView({
         products={combinedProducts}
         categories={fallbackCategories}
         selectedBranch={selectedBranch}
+        onEditDishDetails={(product) => {
+          setEditingProduct(product);
+          setIsAddModalOpen(true);
+        }}
         onPricesSaved={async (savedItems) => {
           // Clear any old localStorage dishPrices overrides for saved items so DB values win
           if (Array.isArray(savedItems) && savedItems.length > 0) {

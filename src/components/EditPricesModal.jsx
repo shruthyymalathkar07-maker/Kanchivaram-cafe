@@ -11,7 +11,8 @@ import {
   ShoppingBag,
   Utensils,
   Truck,
-  Package
+  Package,
+  Sparkles
 } from 'lucide-react';
 import { PRODUCT_CATEGORIES } from '../data/masterData';
 import { bulkUpdateProductPrices } from '../services/api';
@@ -65,7 +66,8 @@ export default function EditPricesModal({
   products = [],
   categories = [],
   selectedBranch,
-  onPricesSaved
+  onPricesSaved,
+  onEditDishDetails
 }) {
   const isBrownBranch = selectedBranch?.id === 'branch-2';
   const branchId = selectedBranch?.id || 'branch-1';
@@ -310,14 +312,14 @@ export default function EditPricesModal({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-sm sm:text-lg font-serif font-black tracking-tight truncate">
-                  Menu Prices &amp; Takeaway Packing Editor
+                  Edit Menu — Prices, Packing &amp; Add-ons
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/15 border border-white/20 shrink-0">
                   {selectedBranch?.name || 'Main Branch'}
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-white/80 truncate mt-0.5">
-                Edit Dine-In, Takeaway Parcel Packing (7 categories), Delivery, Swiggy &amp; Zomato prices
+                Edit Dine-In, Takeaway Packing (7 categories), Delivery, Swiggy, Zomato &amp; Add-ons
               </p>
             </div>
           </div>
@@ -463,25 +465,26 @@ export default function EditPricesModal({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-[#ebe0cb] text-[#11291f] uppercase text-[10px] font-black border-b border-[#cabb9e] shadow-2xs">
                     <tr>
-                      <th className="py-3 px-3.5 w-52 lg:w-60">Menu Item</th>
-                      <th className="py-3 px-1.5 text-center whitespace-nowrap">
+                      <th className="py-3 px-3 w-44 lg:w-52">Menu Item</th>
+                      <th className="py-3 px-1 text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1">
                           <Utensils className="w-3 h-3" /> Dine-In (₹)
                         </span>
                       </th>
-                      <th className="py-3 px-1.5 text-center bg-amber-100/60 whitespace-nowrap">
+                      <th className="py-3 px-1 text-center bg-amber-100/60 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 text-amber-950">
                           <ShoppingBag className="w-3 h-3" /> Takeaway (₹)
                         </span>
                       </th>
-                      <th className="py-3 px-1.5 text-center whitespace-nowrap">
+                      <th className="py-3 px-1 text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1">
                           <Truck className="w-3 h-3" /> Delivery (₹)
                         </span>
                       </th>
-                      <th className="py-3 px-1.5 text-center whitespace-nowrap">Online Pack (₹)</th>
-                      <th className="py-3 px-1.5 text-center text-orange-800 whitespace-nowrap">Swiggy (₹)</th>
-                      <th className="py-3 px-2 text-center text-rose-800 whitespace-nowrap">Zomato (₹)</th>
+                      <th className="py-3 px-1 text-center whitespace-nowrap">Online Pack (₹)</th>
+                      <th className="py-3 px-1 text-center text-orange-800 whitespace-nowrap">Swiggy (₹)</th>
+                      <th className="py-3 px-1 text-center text-rose-800 whitespace-nowrap">Zomato (₹)</th>
+                      <th className="py-3 px-2.5 text-center whitespace-nowrap">Add-ons / Full</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#eee4d6]">
@@ -489,6 +492,9 @@ export default function EditPricesModal({
                       const row = edits[p.id] || {};
                       const dirty = isRowDirty(row);
                       const isTakeawayCat = TAKEAWAY_PACKING_CATEGORY_IDS.has(p.categoryId);
+                      const activeAddonsCount = Array.isArray(p.addons)
+                        ? p.addons.filter((a) => a && a.isAvailable !== false && a.name).length
+                        : 0;
 
                       return (
                         <tr
@@ -497,7 +503,7 @@ export default function EditPricesModal({
                             dirty ? 'bg-emerald-50/70' : 'hover:bg-[#f7f1e7]'
                           }`}
                         >
-                          <td className="py-2.5 px-3.5 max-w-[200px] lg:max-w-[235px]">
+                          <td className="py-2.5 px-3 max-w-[180px] lg:max-w-[210px]">
                             <div className="flex items-center gap-2 min-w-0">
                               <img
                                 src={p.image}
@@ -516,18 +522,18 @@ export default function EditPricesModal({
                             </div>
                           </td>
 
-                          <td className="py-2 px-1.5 text-center">
+                          <td className="py-2 px-1 text-center">
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={row.dineInPrice ?? ''}
                               onChange={(e) => handleFieldChange(p.id, 'dineInPrice', e.target.value)}
-                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-black text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
+                              className="w-16 px-1.5 py-1.5 text-center font-mono font-black text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
                             />
                           </td>
 
-                          <td className="py-2 px-1.5 text-center bg-amber-50/50">
+                          <td className="py-2 px-1 text-center bg-amber-50/50">
                             {isTakeawayCat ? (
                               <input
                                 type="number"
@@ -535,7 +541,7 @@ export default function EditPricesModal({
                                 step="any"
                                 value={row.takeawayPackingCharge ?? '0'}
                                 onChange={(e) => handleFieldChange(p.id, 'takeawayPackingCharge', e.target.value)}
-                                className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-black text-xs bg-white border border-amber-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                                className="w-16 px-1.5 py-1.5 text-center font-mono font-black text-xs bg-white border border-amber-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500/40"
                               />
                             ) : (
                               <span className="inline-block px-2 py-1 rounded-lg bg-stone-100 text-stone-500 border border-stone-200 text-[10px] font-bold whitespace-nowrap">
@@ -544,48 +550,66 @@ export default function EditPricesModal({
                             )}
                           </td>
 
-                          <td className="py-2 px-1.5 text-center">
+                          <td className="py-2 px-1 text-center">
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={row.deliveryPrice ?? ''}
                               onChange={(e) => handleFieldChange(p.id, 'deliveryPrice', e.target.value)}
-                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
+                              className="w-16 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
                             />
                           </td>
 
-                          <td className="py-2 px-1.5 text-center">
+                          <td className="py-2 px-1 text-center">
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={row.packingCharge ?? '0'}
                               onChange={(e) => handleFieldChange(p.id, 'packingCharge', e.target.value)}
-                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
+                              className="w-16 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
                             />
                           </td>
 
-                          <td className="py-2 px-1.5 text-center">
+                          <td className="py-2 px-1 text-center">
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={row.swiggyPrice ?? ''}
                               onChange={(e) => handleFieldChange(p.id, 'swiggyPrice', e.target.value)}
-                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-orange-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400/40"
+                              className="w-16 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-orange-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400/40"
                             />
                           </td>
 
-                          <td className="py-2 px-2 text-center">
+                          <td className="py-2 px-1 text-center">
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={row.zomatoPrice ?? ''}
                               onChange={(e) => handleFieldChange(p.id, 'zomatoPrice', e.target.value)}
-                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-rose-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400/40"
+                              className="w-16 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-rose-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400/40"
                             />
+                          </td>
+
+                          <td className="py-2 px-2.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => onEditDishDetails && onEditDishDetails(p)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10.5px] font-black border transition-all cursor-pointer whitespace-nowrap ${
+                                activeAddonsCount > 0
+                                  ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border-emerald-400'
+                                  : isBrownBranch
+                                    ? 'bg-[#faf6ee] hover:bg-[#ebdcc8] text-[#3E2312] border-[#C69A4B]'
+                                    : 'bg-[#fdfbf7] hover:bg-[#ebdcc8] text-[#0f3823] border-[#cabb9e]'
+                              }`}
+                              title="Edit full dish details & Add-ons (e.g. Extra Sambar, Extra Cheese)"
+                            >
+                              <Sparkles className="w-3 h-3 shrink-0" />
+                              <span>{activeAddonsCount > 0 ? `Add-ons (${activeAddonsCount})` : '+ Add-ons'}</span>
+                            </button>
                           </td>
                         </tr>
                       );
@@ -600,6 +624,9 @@ export default function EditPricesModal({
                   const row = edits[p.id] || {};
                   const dirty = isRowDirty(row);
                   const isTakeawayCat = TAKEAWAY_PACKING_CATEGORY_IDS.has(p.categoryId);
+                  const activeAddonsCount = Array.isArray(p.addons)
+                    ? p.addons.filter((a) => a && a.isAvailable !== false && a.name).length
+                    : 0;
 
                   return (
                     <div
@@ -609,8 +636,8 @@ export default function EditPricesModal({
                       }`}
                     >
                       {/* Dish Header */}
-                      <div className="flex items-center justify-between gap-2.5 pb-2 border-b border-[#eee4d6]">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#eee4d6]">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <img
                             src={p.image}
                             alt={p.name}
@@ -624,11 +651,25 @@ export default function EditPricesModal({
                             </p>
                           </div>
                         </div>
-                        {dirty && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-black shrink-0">
-                            Edited
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {dirty && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-black shrink-0">
+                              Edited
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onEditDishDetails && onEditDishDetails(p)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[10px] font-black border cursor-pointer whitespace-nowrap ${
+                              activeAddonsCount > 0
+                                ? 'bg-emerald-100 text-emerald-900 border-emerald-400'
+                                : 'bg-[#f4ebd9] text-[#0f3823] border-[#cabb9e]'
+                            }`}
+                          >
+                            <Sparkles className="w-3 h-3 shrink-0" />
+                            <span>{activeAddonsCount > 0 ? `Add-ons (${activeAddonsCount})` : '+ Add-ons'}</span>
+                          </button>
+                        </div>
                       </div>
 
                       {/* Clean 2-Column Price Input Grid */}

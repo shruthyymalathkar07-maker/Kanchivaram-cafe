@@ -472,7 +472,7 @@ export default function AddMenuItemModal({
   const previewPrice = parseFloat(dineInPrice) || 0;
 
   return typeof document !== 'undefined' && createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 modal-backdrop-overlay animate-fadeIn overflow-y-auto">
+    <div className="fixed inset-0 z-[9998] flex items-center justify-center p-3 sm:p-4 modal-backdrop-overlay animate-fadeIn overflow-y-auto">
       <div className="bg-[#fdfbf7] border-2 border-[#cabb9e] rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto">
         
         {/* ========================================================================= */}
@@ -1163,7 +1163,7 @@ export default function AddMenuItemModal({
       {/* CONFIRMATION MODAL: REMOVE MENU ITEM                                      */}
       {/* ========================================================================= */}
       {isConfirmRemoveOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 modal-backdrop-overlay flex items-center justify-center p-4 z-[60] animate-fadeIn">
+        <div className="fixed inset-0 modal-backdrop-overlay flex items-center justify-center p-4 z-[9999] animate-fadeIn">
           <div className="bg-[#fdfbf7] w-full max-w-sm rounded-2xl border-2 border-[#cabb9e] shadow-2xl p-5 space-y-4 animate-fadeIn">
             
             <div className="flex items-center gap-3 pb-3 border-b border-[#ebdcc8]">
