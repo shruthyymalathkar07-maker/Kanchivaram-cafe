@@ -11,8 +11,7 @@ import {
   ShoppingBag,
   Utensils,
   Truck,
-  Package,
-  Sparkles
+  Package
 } from 'lucide-react';
 import { PRODUCT_CATEGORIES } from '../data/masterData';
 import { bulkUpdateProductPrices } from '../services/api';
@@ -607,7 +606,6 @@ export default function EditPricesModal({
                               }`}
                               title="Edit full dish details & Add-ons (e.g. Extra Sambar, Extra Cheese)"
                             >
-                              <Sparkles className="w-3 h-3 shrink-0" />
                               <span>{activeAddonsCount > 0 ? `Add-ons (${activeAddonsCount})` : '+ Add-ons'}</span>
                             </button>
                           </td>
@@ -666,7 +664,6 @@ export default function EditPricesModal({
                                 : 'bg-[#f4ebd9] text-[#0f3823] border-[#cabb9e]'
                             }`}
                           >
-                            <Sparkles className="w-3 h-3 shrink-0" />
                             <span>{activeAddonsCount > 0 ? `Add-ons (${activeAddonsCount})` : '+ Add-ons'}</span>
                           </button>
                         </div>
