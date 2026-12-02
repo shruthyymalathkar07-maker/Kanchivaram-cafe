@@ -459,29 +459,29 @@ export default function EditPricesModal({
           ) : (
             <>
               {/* DESKTOP VIEW: Structured Editable Table */}
-              <div className="hidden md:block">
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 z-10 bg-[#ebe0cb] text-[#11291f] uppercase text-[10.5px] font-black border-b border-[#cabb9e] shadow-2xs">
+                  <thead className="sticky top-0 z-10 bg-[#ebe0cb] text-[#11291f] uppercase text-[10px] font-black border-b border-[#cabb9e] shadow-2xs">
                     <tr>
-                      <th className="py-3 px-4 w-64">Menu Item</th>
-                      <th className="py-3 px-2.5 text-center">
+                      <th className="py-3 px-3.5 w-52 lg:w-60">Menu Item</th>
+                      <th className="py-3 px-1.5 text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1">
                           <Utensils className="w-3 h-3" /> Dine-In (₹)
                         </span>
                       </th>
-                      <th className="py-3 px-2.5 text-center bg-amber-100/60">
+                      <th className="py-3 px-1.5 text-center bg-amber-100/60 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 text-amber-950">
-                          <ShoppingBag className="w-3 h-3" /> Takeaway Pack (₹)
+                          <ShoppingBag className="w-3 h-3" /> Takeaway (₹)
                         </span>
                       </th>
-                      <th className="py-3 px-2.5 text-center">
+                      <th className="py-3 px-1.5 text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1">
                           <Truck className="w-3 h-3" /> Delivery (₹)
                         </span>
                       </th>
-                      <th className="py-3 px-2.5 text-center">Online Pack (₹)</th>
-                      <th className="py-3 px-2.5 text-center text-orange-800">Swiggy (₹)</th>
-                      <th className="py-3 px-2.5 text-center text-rose-800">Zomato (₹)</th>
+                      <th className="py-3 px-1.5 text-center whitespace-nowrap">Online Pack (₹)</th>
+                      <th className="py-3 px-1.5 text-center text-orange-800 whitespace-nowrap">Swiggy (₹)</th>
+                      <th className="py-3 px-2 text-center text-rose-800 whitespace-nowrap">Zomato (₹)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#eee4d6]">
@@ -497,16 +497,16 @@ export default function EditPricesModal({
                             dirty ? 'bg-emerald-50/70' : 'hover:bg-[#f7f1e7]'
                           }`}
                         >
-                          <td className="py-2.5 px-4">
-                            <div className="flex items-center gap-2.5 min-w-0">
+                          <td className="py-2.5 px-3.5 max-w-[200px] lg:max-w-[235px]">
+                            <div className="flex items-center gap-2 min-w-0">
                               <img
                                 src={p.image}
                                 alt={p.name}
                                 onError={(e) => { e.target.src = '/branch_main.jpg'; }}
-                                className="w-9 h-9 rounded-lg object-cover border border-[#ded3c4] shrink-0 bg-stone-100"
+                                className="w-8 h-8 rounded-lg object-cover border border-[#ded3c4] shrink-0 bg-stone-100"
                               />
                               <div className="min-w-0">
-                                <p className="font-black text-xs text-[#11291f] truncate">
+                                <p className="font-black text-xs text-[#11291f] truncate" title={p.name}>
                                   {p.name}
                                 </p>
                                 <p className="text-[10px] text-[#557361] font-semibold truncate">
@@ -516,18 +516,18 @@ export default function EditPricesModal({
                             </div>
                           </td>
 
-                          <td className="py-2 px-2 text-center">
+                          <td className="py-2 px-1.5 text-center">
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={row.dineInPrice ?? ''}
                               onChange={(e) => handleFieldChange(p.id, 'dineInPrice', e.target.value)}
-                              className="w-20 px-2 py-1.5 text-center font-mono font-black text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
+                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-black text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
                             />
                           </td>
 
-                          <td className="py-2 px-2 text-center bg-amber-50/50">
+                          <td className="py-2 px-1.5 text-center bg-amber-50/50">
                             {isTakeawayCat ? (
                               <input
                                 type="number"
@@ -535,7 +535,7 @@ export default function EditPricesModal({
                                 step="any"
                                 value={row.takeawayPackingCharge ?? '0'}
                                 onChange={(e) => handleFieldChange(p.id, 'takeawayPackingCharge', e.target.value)}
-                                className="w-20 px-2 py-1.5 text-center font-mono font-black text-xs bg-white border border-amber-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                                className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-black text-xs bg-white border border-amber-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500/40"
                               />
                             ) : (
                               <span className="inline-block px-2 py-1 rounded-lg bg-stone-100 text-stone-500 border border-stone-200 text-[10px] font-bold whitespace-nowrap">
@@ -544,36 +544,36 @@ export default function EditPricesModal({
                             )}
                           </td>
 
-                          <td className="py-2 px-2 text-center">
+                          <td className="py-2 px-1.5 text-center">
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={row.deliveryPrice ?? ''}
                               onChange={(e) => handleFieldChange(p.id, 'deliveryPrice', e.target.value)}
-                              className="w-20 px-2 py-1.5 text-center font-mono font-bold text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
+                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
                             />
                           </td>
 
-                          <td className="py-2 px-2 text-center">
+                          <td className="py-2 px-1.5 text-center">
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={row.packingCharge ?? '0'}
                               onChange={(e) => handleFieldChange(p.id, 'packingCharge', e.target.value)}
-                              className="w-20 px-2 py-1.5 text-center font-mono font-bold text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
+                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-[#cabb9e] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0f3823]/40"
                             />
                           </td>
 
-                          <td className="py-2 px-2 text-center">
+                          <td className="py-2 px-1.5 text-center">
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={row.swiggyPrice ?? ''}
                               onChange={(e) => handleFieldChange(p.id, 'swiggyPrice', e.target.value)}
-                              className="w-20 px-2 py-1.5 text-center font-mono font-bold text-xs bg-white border border-orange-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400/40"
+                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-orange-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-400/40"
                             />
                           </td>
 
@@ -584,7 +584,7 @@ export default function EditPricesModal({
                               step="any"
                               value={row.zomatoPrice ?? ''}
                               onChange={(e) => handleFieldChange(p.id, 'zomatoPrice', e.target.value)}
-                              className="w-20 px-2 py-1.5 text-center font-mono font-bold text-xs bg-white border border-rose-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400/40"
+                              className="w-16 lg:w-20 px-1.5 py-1.5 text-center font-mono font-bold text-xs bg-white border border-rose-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400/40"
                             />
                           </td>
                         </tr>
