@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   UserCheck, 
@@ -17,6 +17,13 @@ import {
 import { fetchStaff, createStaff, deleteStaff, socket } from '../services/api';
 
 const INITIAL_STAFF = [];
+
+const STAFF_DESIGNATION_OPTIONS = [
+  'KE Staff',
+  'KC Staff',
+  'Dish and Floor Cleaner',
+  'Kitchen Helper & Steward'
+];
 
 const TIME_OPTIONS = [
   '05:00 AM', '05:30 AM', '06:00 AM', '06:30 AM', '07:00 AM', '07:30 AM', 
@@ -39,6 +46,9 @@ export default function StaffView({ selectedBranch }) {
   // Form states for New Staff Member
   const [nameInput, setNameInput] = useState('');
   const [roleInput, setRoleInput] = useState('');
+  const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
+  const roleInputRef = useRef(null);
+  const skipNextFocusOpenRef = useRef(false);
   const [shiftType, setShiftType] = useState('Morning');
   const [startTime, setStartTime] = useState('06:30 AM');
   const [endTime, setEndTime] = useState('03:30 PM');
@@ -472,37 +482,72 @@ export default function StaffView({ selectedBranch }) {
                 />
               </div>
 
-              <div>
+              <div className="relative">
                 <label className="font-extrabold text-[#11291f] block mb-1.5">Role / Designation *</label>
-                <div className="flex flex-wrap gap-1.5 mb-2">
-                  {['KC Staff', 'Dish and Food Cleaner'].map((option) => {
-                    const isSelected = roleInput.trim().toLowerCase() === option.toLowerCase();
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        onClick={() => setRoleInput(option)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
-                          isSelected
-                            ? isBrownBranch
-                              ? 'bg-[#3E2312] text-white border-[#3E2312]'
-                              : 'bg-[#0f3823] text-white border-[#0f3823]'
-                            : 'bg-white text-[#456351] border-[#cabb9e] hover:bg-[#f4ebd9]'
-                        }`}
-                      >
-                        {option}
-                      </button>
-                    );
-                  })}
-                </div>
                 <input
+                  ref={roleInputRef}
                   type="text"
                   required
                   value={roleInput}
+                  onFocus={() => {
+                    if (skipNextFocusOpenRef.current) {
+                      skipNextFocusOpenRef.current = false;
+                      return;
+                    }
+                    setIsRoleDropdownOpen(true);
+                  }}
+                  onClick={() => setIsRoleDropdownOpen(true)}
+                  onBlur={() => setTimeout(() => setIsRoleDropdownOpen(false), 150)}
                   onChange={(e) => setRoleInput(e.target.value)}
-                  placeholder="Select above or type designation..."
+                  placeholder="Click to select or type designation..."
                   className={`w-full px-3.5 py-2.5 bg-white border border-[#cabb9e] rounded-xl font-bold text-[#11291f] focus:ring-2 ${isBrownBranch ? 'focus:ring-[#7A4325]' : 'focus:ring-[#0f3823]'}`}
                 />
+                {isRoleDropdownOpen && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-[#cabb9e] rounded-xl shadow-xl overflow-hidden">
+                    {STAFF_DESIGNATION_OPTIONS.map((option) => {
+                      const isSelected = roleInput.trim().toLowerCase() === option.toLowerCase();
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setRoleInput(option);
+                            setIsRoleDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                            isSelected
+                              ? isBrownBranch
+                                ? 'bg-[#3E2312] text-white'
+                                : 'bg-[#0f3823] text-white'
+                              : 'text-[#11291f] hover:bg-[#f4ebd9]'
+                          }`}
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                    <div className="border-t border-[#e5dac8]">
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          skipNextFocusOpenRef.current = true;
+                          setRoleInput('');
+                          setIsRoleDropdownOpen(false);
+                          setTimeout(() => roleInputRef.current?.focus(), 0);
+                        }}
+                        className={`w-full text-left px-3.5 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+                          isBrownBranch
+                            ? 'text-[#3E2312] bg-[#faf6ee] hover:bg-[#f4ebd9]'
+                            : 'text-[#0f3823] bg-[#faf6ee] hover:bg-[#f4ebd9]'
+                        }`}
+                      >
+                        + Custom Staff Role
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Shift / Working Schedule Section */}
