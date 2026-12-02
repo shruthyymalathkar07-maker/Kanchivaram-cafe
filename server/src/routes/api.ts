@@ -750,7 +750,7 @@ export function createApiRouter(io: SocketServer) {
             deliveryPrice: p.deliveryPrice,
             swiggyPrice: p.swiggyPrice || p.deliveryPrice || p.dineInPrice,
             zomatoPrice: p.zomatoPrice || p.deliveryPrice || p.dineInPrice,
-            gstPercent: p.gstPercent ?? 5.0,
+            gstPercent: p.gstPercent ?? 0.0,
             addons: Array.isArray(p.addons) ? p.addons : (typeof p.addons === 'string' ? JSON.parse(p.addons || '[]') : []),
             packingCharge: p.packingCharge ?? 0,
             takeawayPackingCharge: p.takeawayPackingCharge ?? 0,
@@ -816,7 +816,7 @@ export function createApiRouter(io: SocketServer) {
       deliveryPrice,
       swiggyPrice,
       zomatoPrice,
-      gstPercent = 5.0,
+      gstPercent = 0.0,
       addons = [],
       packingCharge = 5.0,
       takeawayPackingCharge = 0.0,
@@ -847,7 +847,7 @@ export function createApiRouter(io: SocketServer) {
     const numSwiggyPrice = swiggyPrice !== undefined && swiggyPrice !== '' ? parseFloat(swiggyPrice) : numDineInPrice;
     const numZomatoPrice = zomatoPrice !== undefined && zomatoPrice !== '' ? parseFloat(zomatoPrice) : numDineInPrice;
     const numDeliveryPrice = deliveryPrice !== undefined && deliveryPrice !== '' ? parseFloat(deliveryPrice) : numSwiggyPrice;
-    const numGstPercent = gstPercent !== undefined && gstPercent !== '' ? parseFloat(gstPercent) : 5.0;
+    const numGstPercent = gstPercent !== undefined && gstPercent !== '' ? parseFloat(gstPercent) : 0.0;
 
     try {
       if (prisma) {
@@ -1143,7 +1143,7 @@ export function createApiRouter(io: SocketServer) {
       deliveryPrice,
       swiggyPrice,
       zomatoPrice,
-      gstPercent = 5.0,
+      gstPercent = 0.0,
       addons = [],
       packingCharge,
       takeawayPackingCharge,
@@ -1176,7 +1176,7 @@ export function createApiRouter(io: SocketServer) {
         const numSwiggyPrice = swiggyPrice !== undefined && swiggyPrice !== '' ? parseFloat(swiggyPrice) : (existing.swiggyPrice ?? numDineInPrice);
         const numZomatoPrice = zomatoPrice !== undefined && zomatoPrice !== '' ? parseFloat(zomatoPrice) : (existing.zomatoPrice ?? numDineInPrice);
         const numDeliveryPrice = deliveryPrice !== undefined && deliveryPrice !== '' ? parseFloat(deliveryPrice) : (existing.deliveryPrice ?? numSwiggyPrice);
-        const numGstPercent = gstPercent !== undefined && gstPercent !== '' ? parseFloat(gstPercent) : (existing.gstPercent ?? 5.0);
+        const numGstPercent = gstPercent !== undefined && gstPercent !== '' ? parseFloat(gstPercent) : (existing.gstPercent ?? 0.0);
         const numPackingCharge = packingCharge !== undefined && packingCharge !== '' && !isNaN(parseFloat(packingCharge))
           ? Math.max(0, parseFloat(packingCharge))
           : (existing.packingCharge ?? 0);
@@ -4230,6 +4230,18 @@ export function createApiRouter(io: SocketServer) {
           }
         });
         finalSettings = updated;
+
+        // Sync GST rate across all menu products to match Store Settings
+        const totalStoreGst = (Number(fallbackPayload.cgstPercent) || 0) + (Number(fallbackPayload.sgstPercent) || 0);
+        await prisma.product.updateMany({
+          data: { gstPercent: totalStoreGst }
+        });
+        Object.values(branchDb.branches).forEach((b) => {
+          b.products.forEach((p: any) => {
+            p.gstPercent = totalStoreGst;
+          });
+        });
+        io.emit('product_updated', { gstSynced: totalStoreGst, branchId });
       }
 
       io.emit('settings_updated', { branchId, settings: finalSettings });

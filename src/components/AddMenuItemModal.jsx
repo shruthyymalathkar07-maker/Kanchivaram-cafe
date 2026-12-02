@@ -10,16 +10,14 @@ import {
   Check, 
   AlertCircle, 
   Coffee, 
-  DollarSign, 
   Layers, 
   ChefHat, 
   CheckCircle2, 
   ChevronDown, 
-  Info,
-  Tag
+  Info
 } from 'lucide-react';
 import { PRODUCT_CATEGORIES, CLIENT_RAW_MATERIALS_MASTER, normalizeUnit, isOriginalProduct } from '../data/masterData';
-import { createProduct, updateProduct, deleteProduct } from '../services/api';
+import { createProduct, updateProduct, deleteProduct, fetchStoreSettings } from '../services/api';
 import { inventoryStore } from '../services/inventoryStore';
 
 export default function AddMenuItemModal({ 
@@ -46,7 +44,8 @@ export default function AddMenuItemModal({
   const [dineInPrice, setDineInPrice] = useState('');
   const [swiggyPrice, setSwiggyPrice] = useState('');
   const [zomatoPrice, setZomatoPrice] = useState('');
-  const [gstPercent, setGstPercent] = useState('5');
+  const [gstPercent, setGstPercent] = useState('0');
+  const [storeGstPercent, setStoreGstPercent] = useState(0);
   
   // Image & Standardization State
   const [rawImageSrc, setRawImageSrc] = useState(null);
@@ -104,7 +103,7 @@ export default function AddMenuItemModal({
         setDineInPrice(productToEdit.dineInPrice !== undefined ? String(productToEdit.dineInPrice) : (productToEdit.price !== undefined ? String(productToEdit.price) : ''));
         setSwiggyPrice(productToEdit.swiggyPrice !== undefined && productToEdit.swiggyPrice !== null ? String(productToEdit.swiggyPrice) : '');
         setZomatoPrice(productToEdit.zomatoPrice !== undefined && productToEdit.zomatoPrice !== null ? String(productToEdit.zomatoPrice) : '');
-        setGstPercent(productToEdit.gstPercent !== undefined ? String(productToEdit.gstPercent) : '5');
+        setGstPercent(productToEdit.gstPercent !== undefined && productToEdit.gstPercent !== null ? String(productToEdit.gstPercent) : '0');
         setStandardizedImage(productToEdit.image || '');
         setRawImageSrc(productToEdit.image || null);
         setImageFileName('');
@@ -157,7 +156,7 @@ export default function AddMenuItemModal({
         setDineInPrice('');
         setSwiggyPrice('');
         setZomatoPrice('');
-        setGstPercent('5');
+        setGstPercent(String(storeGstPercent));
         setRawImageSrc(null);
         setStandardizedImage('');
         setImageFileName('');
@@ -172,8 +171,21 @@ export default function AddMenuItemModal({
       }
       setErrorMessage('');
       setIsConfirmRemoveOpen(false);
+
+      // Sync Store Settings GST rate
+      fetchStoreSettings(selectedBranch?.id || 'branch-1').then((settingsData) => {
+        if (settingsData) {
+          const cgst = parseFloat(settingsData.cgstPercent) || 0;
+          const sgst = parseFloat(settingsData.sgstPercent) || 0;
+          const totalStoreGst = cgst + sgst;
+          setStoreGstPercent(totalStoreGst);
+          if (!productToEdit) {
+            setGstPercent(String(totalStoreGst));
+          }
+        }
+      }).catch(() => {});
     }
-  }, [isOpen, productToEdit]);
+  }, [isOpen, productToEdit, selectedBranch?.id]);
 
   // Check for duplicate name warning (excluding self when editing)
   const duplicateWarning = name.trim() && existingProducts.some(
@@ -387,7 +399,7 @@ export default function AddMenuItemModal({
         swiggyPrice: swiggyPrice ? parseFloat(swiggyPrice) : numDineInPrice,
         zomatoPrice: zomatoPrice ? parseFloat(zomatoPrice) : numDineInPrice,
         deliveryPrice: swiggyPrice ? parseFloat(swiggyPrice) : numDineInPrice,
-        gstPercent: gstPercent ? parseFloat(gstPercent) : 5.0,
+        gstPercent: gstPercent !== '' && !isNaN(parseFloat(gstPercent)) ? parseFloat(gstPercent) : storeGstPercent,
         addons: finalAddons,
         description: description.trim(),
         image: standardizedImage || null,
@@ -525,7 +537,6 @@ export default function AddMenuItemModal({
               {/* SECTION 1: BASIC INFORMATION */}
               <div className="bg-[#f8f5ee] p-4 rounded-2xl border border-[#ded4c5] space-y-3 shadow-2xs">
                 <div className="flex items-center gap-2 border-b border-[#ded4c5] pb-1.5">
-                  <Tag className="w-3.5 h-3.5 text-[#0f3823]" />
                   <h3 className="font-serif font-black text-xs uppercase tracking-wider text-[#11291f]">
                     1. Basic Item Details
                   </h3>
@@ -625,7 +636,6 @@ export default function AddMenuItemModal({
               {/* SECTION 2: PRICING & GST */}
               <div className="bg-[#f8f5ee] p-4 rounded-2xl border border-[#ded4c5] space-y-3 shadow-2xs">
                 <div className="flex items-center gap-2 border-b border-[#ded4c5] pb-1.5">
-                  <DollarSign className="w-3.5 h-3.5 text-[#0f3823]" />
                   <h3 className="font-serif font-black text-xs uppercase tracking-wider text-[#11291f]">
                     2. Pricing & GST
                   </h3>
@@ -689,7 +699,9 @@ export default function AddMenuItemModal({
                 <div className="flex items-center justify-between pt-1">
                   <div>
                     <label className="font-extrabold text-[#11291f] block">Applicable GST / Tax Rate</label>
-                    <span className="text-[10.5px] font-bold text-[#547363]">Standard Food & Beverage is 5.0%</span>
+                    <span className="text-[10.5px] font-bold text-[#547363]">
+                      Store GST is currently {storeGstPercent}% (Auto-updates when enabled in Settings)
+                    </span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     {['0', '5', '12', '18'].map((g) => (
