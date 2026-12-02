@@ -752,7 +752,8 @@ export function createApiRouter(io: SocketServer) {
             zomatoPrice: p.zomatoPrice || p.deliveryPrice || p.dineInPrice,
             gstPercent: p.gstPercent ?? 5.0,
             addons: Array.isArray(p.addons) ? p.addons : (typeof p.addons === 'string' ? JSON.parse(p.addons || '[]') : []),
-            packingCharge: p.packingCharge,
+            packingCharge: p.packingCharge ?? 0,
+            takeawayPackingCharge: p.takeawayPackingCharge ?? 0,
             description: p.description,
             price: p.dineInPrice,
             unit: p.uom,
@@ -795,7 +796,10 @@ export function createApiRouter(io: SocketServer) {
       branchId,
       totalCount: branchData.products.length,
       categories: branchData.categories,
-      products: branchData.products
+      products: branchData.products.map((p: any) => ({
+        ...p,
+        takeawayPackingCharge: p.takeawayPackingCharge ?? 0
+      }))
     });
   });
 
@@ -814,6 +818,8 @@ export function createApiRouter(io: SocketServer) {
       zomatoPrice,
       gstPercent = 5.0,
       addons = [],
+      packingCharge = 5.0,
+      takeawayPackingCharge = 0.0,
       description = '',
       image = '',
       isAvailable = true,
@@ -900,7 +906,8 @@ export function createApiRouter(io: SocketServer) {
             zomatoPrice: numZomatoPrice,
             gstPercent: numGstPercent,
             addons: addons || [],
-            packingCharge: 5.0,
+            packingCharge: Number.isFinite(parseFloat(packingCharge)) ? Math.max(0, parseFloat(packingCharge)) : 5.0,
+            takeawayPackingCharge: ['cat-snacks', 'cat-podi'].includes(categoryId) ? 0.0 : (Number.isFinite(parseFloat(takeawayPackingCharge)) ? Math.max(0, parseFloat(takeawayPackingCharge)) : 0.0),
             description: description || '',
             image: image || null,
             isAvailable: Boolean(isAvailable)
@@ -956,6 +963,7 @@ export function createApiRouter(io: SocketServer) {
           gstPercent: createdProduct.gstPercent,
           addons: createdProduct.addons,
           packingCharge: createdProduct.packingCharge,
+          takeawayPackingCharge: createdProduct.takeawayPackingCharge ?? 0,
           description: createdProduct.description,
           price: createdProduct.dineInPrice,
           unit: createdProduct.uom,
@@ -1013,7 +1021,8 @@ export function createApiRouter(io: SocketServer) {
       zomatoPrice: numZomatoPrice,
       gstPercent: numGstPercent,
       addons: addons || [],
-      packingCharge: 5.0,
+      packingCharge: Number.isFinite(parseFloat(packingCharge)) ? Math.max(0, parseFloat(packingCharge)) : 5.0,
+      takeawayPackingCharge: ['cat-snacks', 'cat-podi'].includes(categoryId) ? 0.0 : (Number.isFinite(parseFloat(takeawayPackingCharge)) ? Math.max(0, parseFloat(takeawayPackingCharge)) : 0.0),
       description: description || '',
       price: numDineInPrice,
       unit: uom || 'Nos.',
@@ -1029,6 +1038,95 @@ export function createApiRouter(io: SocketServer) {
       message: `Menu item "${cleanName}" created successfully.`,
       product: fallbackProd
     });
+  });
+
+  // 3b-2. PUT /api/products/bulk-prices (Bulk update menu prices, delivery charges & takeaway packing charges)
+  router.put('/products/bulk-prices', async (req: Request, res: Response) => {
+    const branchId = getBranchId(req);
+    const { items } = req.body || {};
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, error: 'Items array is required.' });
+    }
+
+    const NO_TAKEAWAY_PACKING_CATS = new Set(['cat-snacks', 'cat-podi']);
+    const parseNonNeg = (val: any, fallback: number) => {
+      if (val === undefined || val === null || val === '') return fallback;
+      const num = parseFloat(val);
+      return Number.isFinite(num) && num >= 0 ? num : fallback;
+    };
+
+    try {
+      if (prisma) {
+        const ids = items.map((it: any) => String(it.id || '')).filter(Boolean);
+        const existingRows = await prisma.product.findMany({
+          where: { id: { in: ids } }
+        });
+        const existingMap = new Map(existingRows.map(r => [r.id, r]));
+        const updatedProducts: any[] = [];
+
+        for (const item of items) {
+          const id = String(item.id || '');
+          const existing = existingMap.get(id);
+          if (!existing) continue;
+
+          const isNoPackCat = NO_TAKEAWAY_PACKING_CATS.has(existing.categoryId);
+          const nextDineIn = parseNonNeg(item.dineInPrice, existing.dineInPrice);
+          const nextDelivery = parseNonNeg(item.deliveryPrice, existing.deliveryPrice);
+          const nextSwiggy = parseNonNeg(item.swiggyPrice, existing.swiggyPrice ?? nextDelivery ?? nextDineIn);
+          const nextZomato = parseNonNeg(item.zomatoPrice, existing.zomatoPrice ?? nextDelivery ?? nextDineIn);
+          const nextOnlinePack = parseNonNeg(item.packingCharge, existing.packingCharge ?? 0);
+          const nextTakeawayPack = isNoPackCat
+            ? 0
+            : parseNonNeg(item.takeawayPackingCharge, existing.takeawayPackingCharge ?? 0);
+
+          const updated = await prisma.product.update({
+            where: { id },
+            data: {
+              dineInPrice: nextDineIn,
+              deliveryPrice: nextDelivery,
+              swiggyPrice: nextSwiggy,
+              zomatoPrice: nextZomato,
+              packingCharge: nextOnlinePack,
+              takeawayPackingCharge: nextTakeawayPack,
+              updatedAt: new Date()
+            }
+          });
+          updatedProducts.push(updated);
+        }
+
+        // Also update in-memory branch cache if present
+        const branchData = branchDb.getBranchData(branchId);
+        updatedProducts.forEach((up) => {
+          const idx = branchData.products.findIndex((p: any) => p.id === up.id);
+          if (idx !== -1) {
+            branchData.products[idx] = {
+              ...branchData.products[idx],
+              dineInPrice: up.dineInPrice,
+              price: up.dineInPrice,
+              deliveryPrice: up.deliveryPrice,
+              swiggyPrice: up.swiggyPrice,
+              zomatoPrice: up.zomatoPrice,
+              packingCharge: up.packingCharge,
+              takeawayPackingCharge: up.takeawayPackingCharge
+            } as any;
+          }
+        });
+
+        io.emit('product_updated', { bulk: true, count: updatedProducts.length, branchId });
+        return res.json({
+          success: true,
+          message: `Updated pricing for ${updatedProducts.length} menu item(s).`,
+          updatedCount: updatedProducts.length,
+          products: updatedProducts
+        });
+      }
+    } catch (err: any) {
+      console.error('[API /products/bulk-prices PUT] Error:', err);
+      return res.status(500).json({ success: false, error: err.message || 'Failed to save menu prices.' });
+    }
+
+    return res.status(503).json({ success: false, error: 'Database unavailable' });
   });
 
   // 3c. PUT /api/products/:id (Update Menu Item)
@@ -1047,28 +1145,13 @@ export function createApiRouter(io: SocketServer) {
       zomatoPrice,
       gstPercent = 5.0,
       addons = [],
+      packingCharge,
+      takeawayPackingCharge,
       description = '',
       image = '',
       isAvailable = true,
       recipe = null
     } = req.body || {};
-
-    const cleanName = (name || '').trim();
-    if (!cleanName) {
-      return res.status(400).json({ success: false, error: 'Product name is required.' });
-    }
-
-    const numDineInPrice = parseFloat(dineInPrice);
-    if (isNaN(numDineInPrice) || numDineInPrice < 0) {
-      return res.status(400).json({ success: false, error: 'Valid dining / in-store price is required.' });
-    }
-
-    const matchedCategory = PRODUCT_CATEGORIES.find(c => c.id === categoryId);
-    const finalCategoryName = categoryName || matchedCategory?.name || 'General';
-    const numSwiggyPrice = swiggyPrice !== undefined && swiggyPrice !== '' ? parseFloat(swiggyPrice) : numDineInPrice;
-    const numZomatoPrice = zomatoPrice !== undefined && zomatoPrice !== '' ? parseFloat(zomatoPrice) : numDineInPrice;
-    const numDeliveryPrice = deliveryPrice !== undefined && deliveryPrice !== '' ? parseFloat(deliveryPrice) : numSwiggyPrice;
-    const numGstPercent = gstPercent !== undefined && gstPercent !== '' ? parseFloat(gstPercent) : 5.0;
 
     try {
       if (prisma) {
@@ -1077,21 +1160,50 @@ export function createApiRouter(io: SocketServer) {
           return res.status(404).json({ success: false, error: `Product with ID ${id} not found.` });
         }
 
+        const cleanName = (name !== undefined ? String(name) : existing.name).trim();
+        if (!cleanName) {
+          return res.status(400).json({ success: false, error: 'Product name is required.' });
+        }
+
+        const numDineInPrice = dineInPrice !== undefined ? parseFloat(dineInPrice) : existing.dineInPrice;
+        if (isNaN(numDineInPrice) || numDineInPrice < 0) {
+          return res.status(400).json({ success: false, error: 'Valid dining / in-store price is required.' });
+        }
+
+        const effectiveCatId = categoryId || existing.categoryId;
+        const matchedCategory = PRODUCT_CATEGORIES.find(c => c.id === effectiveCatId);
+        const finalCategoryName = categoryName || matchedCategory?.name || existing.categoryName || 'General';
+        const numSwiggyPrice = swiggyPrice !== undefined && swiggyPrice !== '' ? parseFloat(swiggyPrice) : (existing.swiggyPrice ?? numDineInPrice);
+        const numZomatoPrice = zomatoPrice !== undefined && zomatoPrice !== '' ? parseFloat(zomatoPrice) : (existing.zomatoPrice ?? numDineInPrice);
+        const numDeliveryPrice = deliveryPrice !== undefined && deliveryPrice !== '' ? parseFloat(deliveryPrice) : (existing.deliveryPrice ?? numSwiggyPrice);
+        const numGstPercent = gstPercent !== undefined && gstPercent !== '' ? parseFloat(gstPercent) : (existing.gstPercent ?? 5.0);
+        const numPackingCharge = packingCharge !== undefined && packingCharge !== '' && !isNaN(parseFloat(packingCharge))
+          ? Math.max(0, parseFloat(packingCharge))
+          : (existing.packingCharge ?? 0);
+        const isNoPackCat = ['cat-snacks', 'cat-podi'].includes(effectiveCatId);
+        const numTakeawayPacking = isNoPackCat
+          ? 0
+          : (takeawayPackingCharge !== undefined && takeawayPackingCharge !== '' && !isNaN(parseFloat(takeawayPackingCharge))
+              ? Math.max(0, parseFloat(takeawayPackingCharge))
+              : (existing.takeawayPackingCharge ?? 0));
+
         const updatedProduct = await prisma.product.update({
           where: { id },
           data: {
             name: cleanName,
-            categoryId: categoryId || existing.categoryId,
+            categoryId: effectiveCatId,
             categoryName: finalCategoryName,
-            servingQty: parseFloat(servingQty) || 1,
-            uom: uom || 'Nos.',
+            servingQty: servingQty !== undefined ? (parseFloat(servingQty) || existing.servingQty) : existing.servingQty,
+            uom: uom || existing.uom || 'Nos.',
             dineInPrice: numDineInPrice,
             deliveryPrice: numDeliveryPrice,
             swiggyPrice: numSwiggyPrice,
             zomatoPrice: numZomatoPrice,
             gstPercent: numGstPercent,
-            addons: addons || [],
-            description: description || '',
+            addons: addons !== undefined ? addons : existing.addons,
+            packingCharge: numPackingCharge,
+            takeawayPackingCharge: numTakeawayPacking,
+            description: description !== undefined ? description : (existing.description || ''),
             image: image || existing.image,
             isAvailable: isAvailable !== false,
             updatedAt: new Date()

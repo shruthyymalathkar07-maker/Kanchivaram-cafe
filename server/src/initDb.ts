@@ -16,12 +16,13 @@ const DDL_STATEMENTS: string[] = [
   "CREATE TABLE IF NOT EXISTS \"public\".\"ProductCategory\" (\n    \"id\" TEXT NOT NULL,\n    \"name\" TEXT NOT NULL,\n    \"slug\" TEXT NOT NULL,\n    \"icon\" TEXT NOT NULL DEFAULT '✨',\n    \"displayOrder\" INTEGER NOT NULL DEFAULT 0,\n    \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    CONSTRAINT \"ProductCategory_pkey\" PRIMARY KEY (\"id\")\n  );",
   "CREATE UNIQUE INDEX IF NOT EXISTS \"ProductCategory_name_key\" ON \"public\".\"ProductCategory\"(\"name\");",
   "CREATE UNIQUE INDEX IF NOT EXISTS \"ProductCategory_slug_key\" ON \"public\".\"ProductCategory\"(\"slug\");",
-  "CREATE TABLE IF NOT EXISTS \"public\".\"Product\" (\n    \"id\" TEXT NOT NULL,\n    \"branchId\" TEXT,\n    \"categoryId\" TEXT NOT NULL,\n    \"categoryName\" TEXT NOT NULL,\n    \"name\" TEXT NOT NULL,\n    \"servingQty\" DOUBLE PRECISION NOT NULL,\n    \"uom\" TEXT NOT NULL,\n    \"dineInPrice\" DOUBLE PRECISION NOT NULL,\n    \"deliveryPrice\" DOUBLE PRECISION NOT NULL,\n    \"swiggyPrice\" DOUBLE PRECISION,\n    \"zomatoPrice\" DOUBLE PRECISION,\n    \"gstPercent\" DOUBLE PRECISION DEFAULT 5.0,\n    \"addons\" JSONB DEFAULT '[]'::jsonb,\n    \"packingCharge\" DOUBLE PRECISION NOT NULL DEFAULT 5.0,\n    \"description\" TEXT,\n    \"image\" TEXT,\n    \"isAvailable\" BOOLEAN NOT NULL DEFAULT true,\n    \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    \"updatedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    CONSTRAINT \"Product_pkey\" PRIMARY KEY (\"id\")\n  );",
+  "CREATE TABLE IF NOT EXISTS \"public\".\"Product\" (\n    \"id\" TEXT NOT NULL,\n    \"branchId\" TEXT,\n    \"categoryId\" TEXT NOT NULL,\n    \"categoryName\" TEXT NOT NULL,\n    \"name\" TEXT NOT NULL,\n    \"servingQty\" DOUBLE PRECISION NOT NULL,\n    \"uom\" TEXT NOT NULL,\n    \"dineInPrice\" DOUBLE PRECISION NOT NULL,\n    \"deliveryPrice\" DOUBLE PRECISION NOT NULL,\n    \"swiggyPrice\" DOUBLE PRECISION,\n    \"zomatoPrice\" DOUBLE PRECISION,\n    \"gstPercent\" DOUBLE PRECISION DEFAULT 5.0,\n    \"addons\" JSONB DEFAULT '[]'::jsonb,\n    \"packingCharge\" DOUBLE PRECISION NOT NULL DEFAULT 5.0,\n    \"takeawayPackingCharge\" DOUBLE PRECISION NOT NULL DEFAULT 0.0,\n    \"description\" TEXT,\n    \"image\" TEXT,\n    \"isAvailable\" BOOLEAN NOT NULL DEFAULT true,\n    \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    \"updatedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    CONSTRAINT \"Product_pkey\" PRIMARY KEY (\"id\")\n  );",
   "ALTER TABLE \"public\".\"Product\" ADD COLUMN IF NOT EXISTS \"swiggyPrice\" DOUBLE PRECISION;",
   "ALTER TABLE \"public\".\"Product\" ADD COLUMN IF NOT EXISTS \"zomatoPrice\" DOUBLE PRECISION;",
   "ALTER TABLE \"public\".\"Product\" ADD COLUMN IF NOT EXISTS \"gstPercent\" DOUBLE PRECISION DEFAULT 5.0;",
   "ALTER TABLE \"public\".\"Product\" ADD COLUMN IF NOT EXISTS \"addons\" JSONB DEFAULT '[]'::jsonb;",
   "ALTER TABLE \"public\".\"Product\" ADD COLUMN IF NOT EXISTS \"isAvailable\" BOOLEAN DEFAULT true;",
+  "ALTER TABLE \"public\".\"Product\" ADD COLUMN IF NOT EXISTS \"takeawayPackingCharge\" DOUBLE PRECISION NOT NULL DEFAULT 0.0;",
   "CREATE TABLE IF NOT EXISTS \"public\".\"InventoryItem\" (\n    \"id\" TEXT NOT NULL,\n    \"branchId\" TEXT,\n    \"name\" TEXT NOT NULL,\n    \"category\" TEXT,\n    \"unit\" TEXT NOT NULL DEFAULT 'units',\n    \"openingStock\" DOUBLE PRECISION NOT NULL DEFAULT 0.0,\n    \"stockIn\" DOUBLE PRECISION NOT NULL DEFAULT 0.0,\n    \"stockOut\" DOUBLE PRECISION NOT NULL DEFAULT 0.0,\n    \"minThreshold\" DOUBLE PRECISION NOT NULL DEFAULT 0.0,\n    \"costPerUnit\" DOUBLE PRECISION NOT NULL DEFAULT 0.0,\n    \"supplier\" TEXT,\n    \"lastMovement\" TIMESTAMP(3),\n    \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    \"updatedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    CONSTRAINT \"InventoryItem_pkey\" PRIMARY KEY (\"id\")\n  );",
   "ALTER TABLE \"public\".\"InventoryItem\" ADD COLUMN IF NOT EXISTS \"costPerUnit\" DOUBLE PRECISION NOT NULL DEFAULT 0.0;",
   "ALTER TABLE \"public\".\"InventoryItem\" ADD COLUMN IF NOT EXISTS \"supplier\" TEXT;",
@@ -369,39 +370,31 @@ export async function ensureDatabaseInitialized() {
       }
     }
 
-    // 3. Seed & Sync Products Master (59 Finished Products)
-    console.log('🌱 [DB Init] Syncing 59 Menu Products Master...');
-    for (const prod of CLIENT_PRODUCTS_MASTER) {
-      await prisma.product.upsert({
-        where: { id: prod.id },
-        update: {
-          categoryId: prod.categoryId,
-          categoryName: prod.category,
-          name: prod.name,
-          servingQty: prod.servingQty,
-          uom: prod.uom,
-          dineInPrice: prod.dineInPrice,
-          deliveryPrice: prod.deliveryPrice,
-          packingCharge: prod.packingCharge,
-          description: prod.description,
-          image: prod.image,
-          isAvailable: true
-        },
-        create: {
-          id: prod.id,
-          categoryId: prod.categoryId,
-          categoryName: prod.category,
-          name: prod.name,
-          servingQty: prod.servingQty,
-          uom: prod.uom,
-          dineInPrice: prod.dineInPrice,
-          deliveryPrice: prod.deliveryPrice,
-          packingCharge: prod.packingCharge,
-          description: prod.description,
-          image: prod.image,
-          isAvailable: true
-        }
-      });
+    // 3. Seed Missing Products Master ONLY (Never overwrite existing client prices/edits)
+    const existingProducts = await prisma.product.findMany({ select: { id: true } });
+    const existingProductIds = new Set(existingProducts.map(p => p.id));
+    const missingProducts = CLIENT_PRODUCTS_MASTER.filter(prod => !existingProductIds.has(prod.id));
+    if (missingProducts.length > 0) {
+      console.log(`🌱 [DB Init] Seeding ${missingProducts.length} missing Menu Products...`);
+      for (const prod of missingProducts) {
+        await prisma.product.create({
+          data: {
+            id: prod.id,
+            categoryId: prod.categoryId,
+            categoryName: prod.category,
+            name: prod.name,
+            servingQty: prod.servingQty,
+            uom: prod.uom,
+            dineInPrice: prod.dineInPrice,
+            deliveryPrice: prod.deliveryPrice,
+            packingCharge: prod.packingCharge,
+            takeawayPackingCharge: 0.0,
+            description: prod.description,
+            image: prod.image,
+            isAvailable: true
+          }
+        });
+      }
     }
 
     // 4. Seed Raw Materials / Inventory Master if missing

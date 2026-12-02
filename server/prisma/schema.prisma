@@ -85,7 +85,8 @@ model Product {
   zomatoPrice          Float?           // Zomato Price (e.g. ₹145.00)
   gstPercent           Float?           @default(5.0) // Applicable GST percentage
   addons               Json?            @default("[]") // Optional add-ons/extras array
-  packingCharge        Float            @default(5.0) // Common Packing Charge (₹5.00, or 0 where specified)
+  packingCharge        Float            @default(5.0) // Common Online Packing Charge (₹5.00, or 0 where specified)
+  takeawayPackingCharge Float           @default(0.0) // Walk-in Takeaway / Parcel Packing Charge (default ₹0, client editable)
   description          String?
   image                String?
   isAvailable          Boolean          @default(true)

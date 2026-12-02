@@ -88,9 +88,10 @@ export class PrintService {
               const unitPrice = Number(item.unitPrice || item.price || 0);
               const qty = Number(item.quantity || item.qty || 1);
               const lineTotal = Number(item.subtotal || (unitPrice * qty));
+              const modeTag = item.orderMode === 'TAKEAWAY' ? ' (Takeaway)' : '';
               return `
                 <tr>
-                  <td class="item-name">${item.productName || item.name}</td>
+                  <td class="item-name">${item.productName || item.name}${modeTag}</td>
                   <td class="text-center">${qty}</td>
                   <td class="text-right">₹${unitPrice.toFixed(2)}</td>
                   <td class="text-right bold">₹${lineTotal.toFixed(2)}</td>
@@ -104,6 +105,7 @@ export class PrintService {
 
         <div>
           <div class="flex"><span>Subtotal:</span> <span>₹${Number(sale.subtotal || 0).toFixed(2)}</span></div>
+          ${Number(sale.packingTotal || 0) > 0 ? `<div class="flex"><span>Takeaway Packing:</span> <span>₹${Number(sale.packingTotal).toFixed(2)}</span></div>` : ''}
           ${Number(sale.tax || 0) > 0 ? `<div class="flex"><span>GST / Taxes:</span> <span>₹${Number(sale.tax).toFixed(2)}</span></div>` : '<div class="flex"><span>Taxes (0%):</span> <span>₹0.00</span></div>'}
           ${Number(sale.discount || 0) > 0 ? `<div class="flex"><span>Discount:</span> <span>-₹${Number(sale.discount).toFixed(2)}</span></div>` : ''}
           <div class="double-divider"></div>
@@ -208,13 +210,16 @@ export class PrintService {
         const qty = it.quantity || it.qty || 1;
         const price = Number(it.unitPrice || it.price || 0);
         const lineTotal = Number(it.subtotal || (price * qty));
-        return `• ${qty}x ${it.name || it.productName} - Rs. ${lineTotal.toFixed(2)}`;
+        const modeTag = it.orderMode === 'TAKEAWAY' ? ' (Takeaway)' : '';
+        return `• ${qty}x ${it.name || it.productName}${modeTag} - Rs. ${lineTotal.toFixed(2)}`;
       }).join('\n');
     } else {
       itemsList = `• ${sale.items || 'Cafe Order'}`;
     }
 
     const totalAmount = Number(sale.grandTotal || sale.total || 0).toFixed(2);
+    const packingAmt = Number(sale.packingTotal || 0);
+    const packingLine = packingAmt > 0 ? `\nTakeaway Packing Charges: Rs. ${packingAmt.toFixed(2)}` : '';
     const payMode = sale.paymentMethod || 'Cash';
 
     // Formatted WhatsApp message with crystal-clear emojis and polite greeting
@@ -227,7 +232,7 @@ export class PrintService {
 ${sale.customerName && sale.customerName !== 'Walk-in Customer' ? `👤 Customer: ${sale.customerName}\n` : ''}--------------------------------
 *ITEMS ORDERED:*
 ${itemsList}
---------------------------------
+--------------------------------${packingLine}
 *TOTAL PAID: Rs. ${totalAmount}*
 Payment Mode: ${payMode}
 

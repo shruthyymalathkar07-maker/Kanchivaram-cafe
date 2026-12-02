@@ -125,6 +125,32 @@ export async function updateProduct(productId, productPayload, branchId = 'branc
   }
 }
 
+export async function bulkUpdateProductPrices(items, branchId = 'branch-1') {
+  try {
+    const res = await fetch(`${API_BASE_URL}/products/bulk-prices`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-branch-id': branchId,
+        ...getAuthHeaders()
+      },
+      body: JSON.stringify({ items, branchId })
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const json = await res.json();
+      if (!res.ok && json && json.error) {
+        return { success: false, error: json.error };
+      }
+      return json;
+    }
+    return { success: res.ok };
+  } catch (err) {
+    console.warn('[API] Bulk update product prices error:', err);
+    return { success: false, error: 'Unable to update menu prices. Please check the server connection.' };
+  }
+}
+
 export async function deleteProduct(productId, branchId = 'branch-1') {
   try {
     const res = await fetch(`${API_BASE_URL}/products/${productId}`, {

@@ -23,13 +23,16 @@ import {
   UserCheck,
   ChevronDown,
   Check,
-  MessageSquare
+  MessageSquare,
+  IndianRupee,
+  Utensils
 } from 'lucide-react';
-import { createSaleTransaction, fetchStoreSettings, fetchStaff, socket, sendSmsReceiptApi } from '../services/api';
+import { createSaleTransaction, fetchStoreSettings, fetchStaff, socket, sendSmsReceiptApi, updateProduct } from '../services/api';
 import { PrintService } from '../services/printService';
 import { inventoryStore } from '../services/inventoryStore';
 import { PRODUCT_CATEGORIES, CLIENT_PRODUCTS_MASTER, isOriginalProduct } from '../data/masterData';
 import AddMenuItemModal from './AddMenuItemModal';
+import EditPricesModal, { TAKEAWAY_PACKING_CATEGORY_IDS } from './EditPricesModal';
 
 export default function POSBillingView({ 
   products = [], 
@@ -54,6 +57,8 @@ export default function POSBillingView({
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [localCustomProducts, setLocalCustomProducts] = useState([]);
+  const [isEditPricesModalOpen, setIsEditPricesModalOpen] = useState(false);
+  const [diningChoiceDish, setDiningChoiceDish] = useState(null);
 
   // Dish Prices State (Persisted for dishes like CurryLeaf Rice and Avarakai Rice)
   const [dishPrices, setDishPrices] = useState(() => {
@@ -271,7 +276,7 @@ export default function POSBillingView({
     setPriceSaveError('');
   };
 
-  const handleSavePrice = (e) => {
+  const handleSavePrice = async (e) => {
     if (e) e.preventDefault();
     const val = parseFloat(priceInput);
     if (isNaN(val) || val <= 0) {
@@ -285,14 +290,36 @@ export default function POSBillingView({
     } catch (err) {
       console.warn('[POS] Failed to save dish price:', err);
     }
+
+    // Also persist to PostgreSQL so it syncs across devices
+    try {
+      await updateProduct(
+        priceModalDish.id,
+        {
+          name: priceModalDish.name,
+          categoryId: priceModalDish.categoryId,
+          categoryName: priceModalDish.categoryName || priceModalDish.category,
+          dineInPrice: val
+        },
+        branchKey
+      );
+      if (onProductCreated) onProductCreated();
+    } catch (err) {
+      console.warn('[POS] Failed to sync dish price to backend:', err);
+    }
+
     const dishWithPrice = {
       ...priceModalDish,
       price: val,
       dineInPrice: val,
-      deliveryPrice: val
+      deliveryPrice: priceModalDish.deliveryPrice || val
     };
-    addToCart(dishWithPrice);
     setPriceModalDish(null);
+    if (TAKEAWAY_PACKING_CATEGORY_IDS.has(dishWithPrice.categoryId)) {
+      setDiningChoiceDish(dishWithPrice);
+    } else {
+      addToCart(dishWithPrice, 'DINE_IN');
+    }
   };
 
   // Filter products by category & search query
@@ -390,19 +417,68 @@ export default function POSBillingView({
   };
 
   // Cart operations
-  const addToCart = (product) => {
+  const handleSelectProductForCart = (product) => {
+    if (!product) return;
+    if ((product.price || 0) <= 0) {
+      handleOpenPriceModal(null, product);
+      return;
+    }
+    if (TAKEAWAY_PACKING_CATEGORY_IDS.has(product.categoryId)) {
+      setDiningChoiceDish(product);
+    } else {
+      addToCart(product, 'DINE_IN');
+    }
+  };
+
+  const addToCart = (product, orderMode = 'DINE_IN') => {
+    const isTakeawayEligible = TAKEAWAY_PACKING_CATEGORY_IDS.has(product.categoryId);
+    const effectiveMode = orderMode === 'TAKEAWAY' && isTakeawayEligible ? 'TAKEAWAY' : 'DINE_IN';
+    const packingFee = effectiveMode === 'TAKEAWAY' ? Math.max(0, Number(product.takeawayPackingCharge || 0)) : 0;
+    const cartKey = `${product.id}__${effectiveMode}`;
+
     setCart(prev => {
-      const existing = prev.find(item => item.id === product.id);
+      const existing = prev.find(item => (item.cartKey || item.id) === cartKey);
       if (existing) {
-        return prev.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
+        return prev.map(item =>
+          (item.cartKey || item.id) === cartKey
+            ? { ...item, quantity: item.quantity + 1, packingFee }
+            : item
+        );
       }
-      return [...prev, { ...product, quantity: 1 }];
+      return [...prev, { ...product, cartKey, orderMode: effectiveMode, packingFee, quantity: 1 }];
     });
   };
 
-  const updateQuantity = (id, delta) => {
+  const toggleCartItemMode = (cartKey) => {
+    setCart(prev => {
+      const target = prev.find(item => (item.cartKey || item.id) === cartKey);
+      if (!target || !TAKEAWAY_PACKING_CATEGORY_IDS.has(target.categoryId)) return prev;
+      const nextMode = target.orderMode === 'TAKEAWAY' ? 'DINE_IN' : 'TAKEAWAY';
+      const nextPackingFee = nextMode === 'TAKEAWAY' ? Math.max(0, Number(target.takeawayPackingCharge || 0)) : 0;
+      const nextKey = `${target.id}__${nextMode}`;
+      const existingNext = prev.find(item => (item.cartKey || item.id) === nextKey);
+
+      if (existingNext) {
+        return prev
+          .filter(item => (item.cartKey || item.id) !== cartKey)
+          .map(item =>
+            (item.cartKey || item.id) === nextKey
+              ? { ...item, quantity: item.quantity + target.quantity }
+              : item
+          );
+      }
+
+      return prev.map(item =>
+        (item.cartKey || item.id) === cartKey
+          ? { ...item, cartKey: nextKey, orderMode: nextMode, packingFee: nextPackingFee }
+          : item
+      );
+    });
+  };
+
+  const updateQuantity = (cartKey, delta) => {
     setCart(prev => prev.map(item => {
-      if (item.id === id) {
+      if ((item.cartKey || item.id) === cartKey) {
         const newQty = item.quantity + delta;
         return newQty > 0 ? { ...item, quantity: newQty } : null;
       }
@@ -410,8 +486,8 @@ export default function POSBillingView({
     }).filter(Boolean));
   };
 
-  const removeFromCart = (id) => {
-    setCart(prev => prev.filter(item => item.id !== id));
+  const removeFromCart = (cartKey) => {
+    setCart(prev => prev.filter(item => (item.cartKey || item.id) !== cartKey));
   };
 
   const clearCart = () => {
@@ -422,14 +498,15 @@ export default function POSBillingView({
 
   // Calculations
   const subtotal = cart.reduce((acc, item) => acc + ((item.dineInPrice || item.price || 0) * item.quantity), 0);
+  const packingTotal = cart.reduce((acc, item) => acc + ((item.packingFee || 0) * item.quantity), 0);
   
-  // Dynamic Tax Calculation from Branch Store Settings
+  // Dynamic Tax Calculation from Branch Store Settings (100% untouched)
   const cgstVal = typeof storeSettings?.cgstPercent !== 'undefined' ? parseFloat(storeSettings.cgstPercent) : 0.0;
   const sgstVal = typeof storeSettings?.sgstPercent !== 'undefined' ? parseFloat(storeSettings.sgstPercent) : 0.0;
   const totalTaxPercent = (isNaN(cgstVal) ? 0 : cgstVal) + (isNaN(sgstVal) ? 0 : sgstVal);
   const taxRate = totalTaxPercent / 100;
   const tax = subtotal * taxRate;
-  const grandTotal = Math.max(0, subtotal + tax - discountAmount);
+  const grandTotal = Math.max(0, subtotal + tax + packingTotal - discountAmount);
 
   // Quick Action Handlers
   const handleHoldBill = () => {
@@ -478,7 +555,7 @@ export default function POSBillingView({
       alert("Please add items to cart before applying a discount.");
       return;
     }
-    const currentMax = subtotal + tax;
+    const currentMax = subtotal + tax + packingTotal;
     const input = prompt(`Enter Discount Amount in ₹ (Max applicable: ₹${currentMax.toFixed(2)}):`, discountAmount > 0 ? String(discountAmount) : '');
     if (input !== null) {
       const trimmed = input.trim();
@@ -521,6 +598,7 @@ export default function POSBillingView({
     const salePayload = {
       items: cart,
       subtotal,
+      packingTotal,
       tax,
       discount: discountAmount,
       grandTotal,
@@ -677,7 +755,7 @@ export default function POSBillingView({
             );
           })}
 
-          {/* Add Menu (+) button directly inside the draggable container at the end */}
+          {/* Add Menu (+) & Edit Prices buttons directly inside the draggable container at the end */}
           <button
             type="button"
             onClick={handleSafeAction(handleOpenAddModal)}
@@ -690,6 +768,20 @@ export default function POSBillingView({
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Menu</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSafeAction(() => setIsEditPricesModalOpen(true))}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+              isBrownBranch
+                ? 'bg-[#f4ebd9] hover:bg-[#ebdcc8] text-[#3E2312] border-[#C69A4B] shadow-xs hover:scale-[1.02]'
+                : 'bg-[#f4ebd9] hover:bg-[#ebdcc8] text-[#0f3823] border-[#cabb9e] shadow-xs hover:scale-[1.02]'
+            }`}
+            title="Edit Menu Prices, Delivery Rates & Takeaway Packing Charges"
+          >
+            <IndianRupee className="w-3.5 h-3.5" />
+            <span>Edit Prices</span>
           </button>
         </div>
       </div>
@@ -715,13 +807,7 @@ export default function POSBillingView({
               return (
                 <div
                   key={product.id}
-                  onClick={() => {
-                    if (hasNoPrice) {
-                      handleOpenPriceModal(null, product);
-                    } else {
-                      addToCart(product);
-                    }
-                  }}
+                  onClick={() => handleSelectProductForCart(product)}
                   className="group relative bg-[#fdfbf7] hover:bg-[#f5ebd9] p-2 sm:p-2.5 rounded-xl border border-[#cabb9e] hover:border-[#d4af37] shadow-xs transition-all duration-200 cursor-pointer flex flex-col justify-between transform hover:-translate-y-0.5 h-[148px] md:h-[195px]"
                 >
                   {/* Food/Product Image: Enhanced Desktop Height & Clear Visibility */}
@@ -758,11 +844,7 @@ export default function POSBillingView({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (hasNoPrice) {
-                            handleOpenPriceModal(e, product);
-                          } else {
-                            addToCart(product);
-                          }
+                          handleSelectProductForCart(product);
                         }}
                         className="p-1 bg-[#0f3823] group-hover:bg-[#d4af37] text-white group-hover:text-[#0d2b1d] rounded-md transition-all shadow-xs"
                       >
@@ -948,30 +1030,57 @@ export default function POSBillingView({
                 <p className="text-[10px]">Click products on the left to add items</p>
               </div>
             ) : (
-              cart.map((item) => (
+              cart.map((item) => {
+                const rowKey = item.cartKey || item.id;
+                const isTakeawayEligible = TAKEAWAY_PACKING_CATEGORY_IDS.has(item.categoryId);
+                const isTakeaway = item.orderMode === 'TAKEAWAY';
+                const unitPack = isTakeaway ? Number(item.packingFee || 0) : 0;
+
+                return (
                 <div
-                  key={item.id}
+                  key={rowKey}
                   className="bg-[#f4ebd9] p-2 rounded-xl border border-[#ded4c5] flex items-center justify-between gap-2 shadow-2xs"
                 >
-                  <img src={item.image} alt={item.name} className="w-9 h-9 rounded-lg object-cover bg-[#ebdcc8]" />
+                  <img src={item.image} alt={item.name} className="w-9 h-9 rounded-lg object-cover bg-[#ebdcc8] shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <h5 className="text-[11px] font-extrabold text-[#11291f] truncate leading-tight">{item.name}</h5>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h5 className="text-[11px] font-extrabold text-[#11291f] truncate leading-tight">{item.name}</h5>
+                      {isTakeawayEligible && (
+                        <button
+                          type="button"
+                          onClick={() => toggleCartItemMode(rowKey)}
+                          title="Tap to switch between Dine-In and Takeaway"
+                          className={`px-1.5 py-0.2 rounded text-[9px] font-black border shrink-0 cursor-pointer transition-colors ${
+                            isTakeaway
+                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          }`}
+                        >
+                          {isTakeaway ? '🛍️ Parcel' : '🍽️ Dine-In'}
+                        </button>
+                      )}
+                    </div>
                     <p className="text-[10px] text-[#557361] font-mono">
                       ₹{item.price} × {item.quantity} = <strong className="text-[#0f3823]">₹{(item.price * item.quantity).toFixed(2)}</strong>
+                      {isTakeaway && unitPack > 0 && (
+                        <span className="text-amber-800 font-bold ml-1">
+                          (+₹{(unitPack * item.quantity).toFixed(2)} pack)
+                        </span>
+                      )}
                     </p>
                   </div>
 
                   {/* Quantity Controls & Delete */}
                   <div className="flex items-center gap-1 bg-[#ebe0cb] p-0.5 rounded-lg border border-[#cabb9e]">
                     <button
-                      onClick={() => updateQuantity(item.id, -1)}
+                      onClick={() => updateQuantity(rowKey, -1)}
                       className="p-1 hover:bg-[#d4af37]/20 text-red-700 rounded transition-colors cursor-pointer"
                     >
                       <Minus className="w-3 h-3" />
                     </button>
                     <span className="text-xs font-black text-[#11291f] font-mono min-w-[14px] text-center">{item.quantity}</span>
                     <button
-                      onClick={() => updateQuantity(item.id, 1)}
+                      onClick={() => updateQuantity(rowKey, 1)}
                       className="p-1 hover:bg-[#d4af37]/20 text-[#0f3823] rounded transition-colors cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
@@ -979,14 +1088,15 @@ export default function POSBillingView({
                   </div>
 
                   <button
-                    onClick={() => removeFromCart(item.id)}
+                    onClick={() => removeFromCart(rowKey)}
                     className="p-1 text-red-700 hover:text-red-900 transition-colors cursor-pointer"
                     title="Remove Item"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
 
@@ -996,6 +1106,12 @@ export default function POSBillingView({
               <span>Subtotal</span>
               <span className="text-[#11291f] font-mono">₹{subtotal.toFixed(2)}</span>
             </div>
+            {packingTotal > 0 && (
+              <div className="flex justify-between font-bold text-amber-900">
+                <span>Takeaway Packing</span>
+                <span className="font-mono">+₹{packingTotal.toFixed(2)}</span>
+              </div>
+            )}
             <div className="flex justify-between font-bold">
               <span>{totalTaxPercent > 0 ? `GST (${totalTaxPercent.toFixed(1)}%)` : 'Tax (0%)'}</span>
               <span className="text-[#11291f] font-mono">₹{tax.toFixed(2)}</span>
@@ -1309,6 +1425,9 @@ export default function POSBillingView({
             <h3 className="text-lg font-serif font-black text-[#0f3823]">Bill Completed Successfully!</h3>
             <div className="p-3 bg-[#f4ebd9] rounded-xl text-left space-y-1 text-xs text-[#456351]">
               <p>Invoice #: <strong className="text-[#11291f] font-mono">{completedSale.billNumber}</strong></p>
+              {Number(completedSale.packingTotal || 0) > 0 && (
+                <p>Takeaway Packing: <strong className="text-amber-900 font-mono">₹{Number(completedSale.packingTotal).toFixed(2)}</strong></p>
+              )}
               <p>Total Paid: <strong className="text-[#0f3823] font-mono">₹{completedSale.grandTotal?.toFixed(2)}</strong></p>
               <p>Payment Mode: <strong className="text-[#11291f]">{completedSale.paymentMethod}</strong></p>
               <p>Receipt Mode: <strong className="text-[#11291f]">{completedSale.receiptType}</strong></p>
@@ -1477,6 +1596,108 @@ export default function POSBillingView({
       )}
 
       {/* ========================================================================= */}
+      {/* DINE-IN vs TAKEAWAY / PARCEL 1-TAP CHOICE MODAL (7 PACKING CATEGORIES)    */}
+      {/* ========================================================================= */}
+      {diningChoiceDish && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDiningChoiceDish(null);
+          }}
+          className="fixed inset-0 z-[9996] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fadeIn"
+        >
+          <div className="bg-[#fdfbf7] border-2 border-[#cabb9e] rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl text-[#11291f]">
+            <div className={`px-4 py-3.5 text-white flex items-center justify-between ${
+              isBrownBranch ? 'bg-[#3E2312]' : 'bg-[#0f3823]'
+            }`}>
+              <div className="min-w-0">
+                <h3 className="text-sm font-serif font-black truncate">{diningChoiceDish.name}</h3>
+                <p className="text-[11px] text-white/80">Select Order Type for Billing</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDiningChoiceDish(null)}
+                className="p-1 rounded-full text-white/80 hover:text-white hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <div className="flex items-center gap-3 p-2.5 bg-[#f4ebd9] rounded-xl border border-[#ded4c5]">
+                <img
+                  src={diningChoiceDish.image}
+                  alt={diningChoiceDish.name}
+                  onError={(e) => { e.target.src = '/branch_main.jpg'; }}
+                  className="w-12 h-12 rounded-xl object-cover border border-[#cabb9e] shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-[#11291f] truncate">{diningChoiceDish.name}</p>
+                  <p className="text-[11px] text-[#557361] font-bold">
+                    {diningChoiceDish.categoryName || diningChoiceDish.category} • Base Price: ₹{Number(diningChoiceDish.price || 0).toFixed(2)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    addToCart(diningChoiceDish, 'DINE_IN');
+                    setDiningChoiceDish(null);
+                  }}
+                  className={`w-full p-3.5 rounded-2xl border-2 text-left flex items-center justify-between transition-all cursor-pointer ${
+                    isBrownBranch
+                      ? 'bg-[#faf6ee] hover:bg-[#f0dfc8] border-[#3E2312]/40'
+                      : 'bg-emerald-50/70 hover:bg-emerald-100/80 border-[#0f3823]/40'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className={`p-2 rounded-xl text-white ${isBrownBranch ? 'bg-[#3E2312]' : 'bg-[#0f3823]'}`}>
+                      <Utensils className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-black text-[#11291f]">Dine-In (In Café)</p>
+                      <p className="text-[10.5px] text-[#557361] font-bold">No packing charge (₹0)</p>
+                    </div>
+                  </div>
+                  <span className="font-mono font-black text-sm text-[#0f3823]">
+                    ₹{Number(diningChoiceDish.price || 0).toFixed(2)}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    addToCart(diningChoiceDish, 'TAKEAWAY');
+                    setDiningChoiceDish(null);
+                  }}
+                  className="w-full p-3.5 rounded-2xl border-2 border-amber-400 bg-amber-50/70 hover:bg-amber-100/80 text-left flex items-center justify-between transition-all cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-xl bg-amber-600 text-white">
+                      <ShoppingBag className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-black text-[#11291f]">Takeaway / Parcel</p>
+                      <p className="text-[10.5px] text-amber-900 font-bold">
+                        {Number(diningChoiceDish.takeawayPackingCharge || 0) > 0
+                          ? `Includes +₹${Number(diningChoiceDish.takeawayPackingCharge).toFixed(2)} parcel packing`
+                          : 'Packing: ₹0.00 (Set anytime in Edit Prices)'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="font-mono font-black text-sm text-amber-950">
+                    ₹{(Number(diningChoiceDish.price || 0) + Number(diningChoiceDish.takeawayPackingCharge || 0)).toFixed(2)}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ========================================================================= */}
       {/* ADD NEW MENU ITEM MODAL DIRECTLY FROM POS                                 */}
       {/* ========================================================================= */}
       <AddMenuItemModal
@@ -1491,6 +1712,47 @@ export default function POSBillingView({
         onProductDeleted={handleProductDeleted}
         existingProducts={combinedProducts}
         selectedBranch={selectedBranch}
+      />
+
+      {/* ========================================================================= */}
+      {/* EDIT ALL MENU PRICES & TAKEAWAY PACKING MODAL                             */}
+      {/* ========================================================================= */}
+      <EditPricesModal
+        isOpen={isEditPricesModalOpen}
+        onClose={() => setIsEditPricesModalOpen(false)}
+        products={combinedProducts}
+        categories={fallbackCategories}
+        selectedBranch={selectedBranch}
+        onPricesSaved={async (savedItems) => {
+          // Clear any old localStorage dishPrices overrides for saved items so DB values win
+          if (Array.isArray(savedItems) && savedItems.length > 0) {
+            const nextDishPrices = { ...dishPrices };
+            savedItems.forEach((it) => {
+              delete nextDishPrices[it.id];
+            });
+            setDishPrices(nextDishPrices);
+            try {
+              localStorage.setItem('kc_dish_prices', JSON.stringify(nextDishPrices));
+            } catch (err) {}
+
+            // Sync localCustomProducts if any custom item was updated
+            setLocalCustomProducts((prev) =>
+              prev.map((p) => {
+                const match = savedItems.find((s) => s.id === p.id);
+                return match
+                  ? {
+                      ...p,
+                      ...match,
+                      price: match.dineInPrice
+                    }
+                  : p;
+              })
+            );
+          }
+          if (onProductCreated) {
+            await onProductCreated();
+          }
+        }}
       />
 
     </div>
