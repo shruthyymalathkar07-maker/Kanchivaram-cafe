@@ -378,7 +378,7 @@ export default function AddMenuItemModal({
                 {productToEdit ? 'Edit Menu Item' : 'Add New Menu Item'}
               </h2>
               <p className="text-xs font-bold text-[#456351] mt-0.5">
-                {productToEdit ? 'Manage pricing, photo, availability & extras' : 'Add directly to POS catalog with pricing, photo, GST & add-ons'}
+                {productToEdit ? 'Manage item details, photo, availability & extras' : 'Add directly to POS catalog with pricing, photo, GST & add-ons'}
               </p>
             </div>
           </div>
@@ -511,7 +511,8 @@ export default function AddMenuItemModal({
 
               </div>
 
-              {/* SECTION 2: PRICING & GST */}
+              {/* SECTION 2: PRICING & GST (Only when adding a new menu item; Edit Menu table handles pricing) */}
+              {!productToEdit && (
               <div className="bg-[#f8f5ee] p-4 rounded-2xl border border-[#ded4c5] space-y-3 shadow-2xs">
                 <div className="flex items-center gap-2 border-b border-[#ded4c5] pb-1.5">
                   <h3 className="font-serif font-black text-xs uppercase tracking-wider text-[#11291f]">
@@ -600,6 +601,7 @@ export default function AddMenuItemModal({
                 </div>
 
               </div>
+              )}
 
               {/* SECTION 3: AVAILABILITY STATUS */}
               <div className="bg-[#f8f5ee] p-3.5 rounded-2xl border border-[#ded4c5] flex items-center justify-between shadow-2xs">
@@ -758,7 +760,7 @@ export default function AddMenuItemModal({
             <div className="flex items-center justify-between border-b border-[#ded4c5] pb-2">
               <div>
                 <h3 className="font-serif font-black text-xs uppercase tracking-wider text-[#11291f]">
-                  3. Optional Add-ons & Extras
+                  {productToEdit ? '2.' : '3.'} Optional Add-ons & Extras
                 </h3>
                 <p className="text-[10.5px] font-bold text-[#547363]">
                   Configure extra toppings, cheeses, or sides (e.g. Extra Cheese +₹20)

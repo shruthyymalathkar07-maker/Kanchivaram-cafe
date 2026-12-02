@@ -474,12 +474,33 @@ export default function StaffView({ selectedBranch }) {
 
               <div>
                 <label className="font-extrabold text-[#11291f] block mb-1.5">Role / Designation *</label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {['KC Staff', 'Dish and Food Cleaner'].map((option) => {
+                    const isSelected = roleInput.trim().toLowerCase() === option.toLowerCase();
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => setRoleInput(option)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                          isSelected
+                            ? isBrownBranch
+                              ? 'bg-[#3E2312] text-white border-[#3E2312]'
+                              : 'bg-[#0f3823] text-white border-[#0f3823]'
+                            : 'bg-white text-[#456351] border-[#cabb9e] hover:bg-[#f4ebd9]'
+                        }`}
+                      >
+                        {option}
+                      </button>
+                    );
+                  })}
+                </div>
                 <input
                   type="text"
                   required
                   value={roleInput}
                   onChange={(e) => setRoleInput(e.target.value)}
-                  placeholder="e.g. Barista, Chef, Cashier, Helper"
+                  placeholder="Select above or type designation..."
                   className={`w-full px-3.5 py-2.5 bg-white border border-[#cabb9e] rounded-xl font-bold text-[#11291f] focus:ring-2 ${isBrownBranch ? 'focus:ring-[#7A4325]' : 'focus:ring-[#0f3823]'}`}
                 />
               </div>
