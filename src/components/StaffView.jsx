@@ -14,7 +14,7 @@ import {
   X,
   CheckCircle2
 } from 'lucide-react';
-import { fetchStaff, createStaff, deleteStaff, socket } from '../services/api';
+import { fetchStaff, createStaff, updateStaff, deleteStaff, socket } from '../services/api';
 
 const INITIAL_STAFF = [];
 
@@ -54,7 +54,20 @@ export default function StaffView({ selectedBranch }) {
   const [endTime, setEndTime] = useState('03:30 PM');
   const [phoneInput, setPhoneInput] = useState('');
   const [payInput, setPayInput] = useState('');
+  const [statusInput, setStatusInput] = useState('On Duty');
   const [isSaving, setIsSaving] = useState(false);
+
+  const getStatusBadgeClass = (status) => {
+    if (status === 'Scheduled') {
+      return 'bg-amber-100 text-amber-900 border-amber-400';
+    }
+    if (status === 'Off Duty') {
+      return 'bg-stone-200 text-stone-700 border-stone-300';
+    }
+    return isBrownBranch
+      ? 'bg-[#3E2312] text-[#C69A4B] border-[#542A16]'
+      : 'bg-[#0f3823] text-[#4ade80] border-[#194c31]';
+  };
 
   const loadStaffData = async () => {
     try {
@@ -147,7 +160,7 @@ export default function StaffView({ selectedBranch }) {
       startTime,
       endTime,
       phone: formattedPhone,
-      status: 'On Duty',
+      status: statusInput || 'On Duty',
       monthlyPay: cleanPayNum,
       joinedDate: 'Today',
       branchId
@@ -169,6 +182,7 @@ export default function StaffView({ selectedBranch }) {
       setRoleInput('');
       setPhoneInput('');
       setPayInput('');
+      setStatusInput('On Duty');
       setShiftType('Morning');
       setStartTime('06:30 AM');
       setEndTime('03:30 PM');
@@ -178,6 +192,20 @@ export default function StaffView({ selectedBranch }) {
       alert('Failed to save staff profile. Please check the details and try again.');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleStatusChange = async (id, newStatus) => {
+    const previous = staffList;
+    setStaffList(prev => prev.map(s => (s.id === id ? { ...s, status: newStatus } : s)));
+    try {
+      const res = await updateStaff(id, { status: newStatus }, branchId);
+      if (!res || res.success === false) {
+        setStaffList(previous);
+      }
+    } catch (err) {
+      console.error('[StaffView] Error updating staff status:', err);
+      setStaffList(previous);
     }
   };
 
@@ -353,9 +381,16 @@ export default function StaffView({ selectedBranch }) {
                     <td className="py-3 px-4 col-span-2 font-semibold text-[12.5px] text-black text-center">{staff.phone}</td>
                     <td className="py-3 px-4 col-span-2 font-semibold text-[12.5px] text-black text-center">{staff.pay}</td>
                     <td className="py-3 px-4 col-span-1 text-center flex items-center justify-center">
-                      <span className={`px-2 py-0.5 text-[9.5px] font-black rounded-full border shadow-2xs ${isBrownBranch ? 'bg-[#3E2312] text-[#C69A4B] border-[#542A16]' : 'bg-[#0f3823] text-[#4ade80] border-[#194c31]'}`}>
-                        {staff.status}
-                      </span>
+                      <select
+                        value={staff.status || 'On Duty'}
+                        onChange={(e) => handleStatusChange(staff.id, e.target.value)}
+                        aria-label={`Status for ${staff.name}`}
+                        className={`px-2 py-0.5 text-[9.5px] font-black rounded-full border shadow-2xs cursor-pointer focus:outline-none ${getStatusBadgeClass(staff.status || 'On Duty')}`}
+                      >
+                        <option value="On Duty" className="bg-white text-[#11291f]">On Duty</option>
+                        <option value="Scheduled" className="bg-white text-[#11291f]">Scheduled</option>
+                        <option value="Off Duty" className="bg-white text-[#11291f]">Off Duty</option>
+                      </select>
                     </td>
                     <td className="py-3 px-4 col-span-1 text-center flex items-center justify-center">
                       <button
@@ -408,9 +443,16 @@ export default function StaffView({ selectedBranch }) {
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className={`px-2 py-0.5 text-[9.5px] font-semibold rounded-full border shadow-2xs ${isBrownBranch ? 'bg-[#3E2312] text-[#C69A4B] border-[#542A16]' : 'bg-[#0f3823] text-[#4ade80] border-[#194c31]'}`}>
-                      {staff.status}
-                    </span>
+                    <select
+                      value={staff.status || 'On Duty'}
+                      onChange={(e) => handleStatusChange(staff.id, e.target.value)}
+                      aria-label={`Status for ${staff.name}`}
+                      className={`px-2 py-0.5 text-[9.5px] font-semibold rounded-full border shadow-2xs cursor-pointer focus:outline-none ${getStatusBadgeClass(staff.status || 'On Duty')}`}
+                    >
+                      <option value="On Duty" className="bg-white text-[#11291f]">On Duty</option>
+                      <option value="Scheduled" className="bg-white text-[#11291f]">Scheduled</option>
+                      <option value="Off Duty" className="bg-white text-[#11291f]">Off Duty</option>
+                    </select>
                     <button
                       onClick={() => handleDeleteStaff(staff.id)}
                       className="p-1.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
@@ -617,6 +659,19 @@ export default function StaffView({ selectedBranch }) {
                   placeholder="e.g. 24000"
                   className={`w-full px-3.5 py-2.5 bg-white border border-[#cabb9e] rounded-xl font-mono font-bold text-[#11291f] focus:ring-2 ${isBrownBranch ? 'focus:ring-[#7A4325]' : 'focus:ring-[#0f3823]'}`}
                 />
+              </div>
+
+              <div>
+                <label className="font-extrabold text-[#11291f] block mb-1.5">Duty Status</label>
+                <select
+                  value={statusInput}
+                  onChange={(e) => setStatusInput(e.target.value)}
+                  className={`w-full px-3.5 py-2.5 bg-white border border-[#cabb9e] rounded-xl font-bold text-[#11291f] focus:ring-2 ${isBrownBranch ? 'focus:ring-[#7A4325]' : 'focus:ring-[#0f3823]'}`}
+                >
+                  <option value="On Duty">On Duty</option>
+                  <option value="Scheduled">Scheduled</option>
+                  <option value="Off Duty">Off Duty</option>
+                </select>
               </div>
             </div>
 
