@@ -59,7 +59,7 @@ export default function POSBillingView({
   const [localCustomProducts, setLocalCustomProducts] = useState([]);
   const [isEditPricesModalOpen, setIsEditPricesModalOpen] = useState(false);
   const [diningChoiceDish, setDiningChoiceDish] = useState(null);
-  const [selectedAddonIndices, setSelectedAddonIndices] = useState([]);
+  const [selectedAddonQtyByIdx, setSelectedAddonQtyByIdx] = useState({});
 
   // Dish Prices State (Persisted for dishes like CurryLeaf Rice and Avarakai Rice)
   const [dishPrices, setDishPrices] = useState(() => {
@@ -317,6 +317,7 @@ export default function POSBillingView({
     };
     setPriceModalDish(null);
     if (TAKEAWAY_PACKING_CATEGORY_IDS.has(dishWithPrice.categoryId)) {
+      setSelectedAddonQtyByIdx({});
       setDiningChoiceDish(dishWithPrice);
     } else {
       addToCart(dishWithPrice, 'DINE_IN');
@@ -435,7 +436,7 @@ export default function POSBillingView({
     }
     const activeAddons = getActiveAddons(product);
     if (TAKEAWAY_PACKING_CATEGORY_IDS.has(product.categoryId) || activeAddons.length > 0) {
-      setSelectedAddonIndices([]);
+      setSelectedAddonQtyByIdx({});
       setDiningChoiceDish(product);
     } else {
       addToCart(product, 'DINE_IN', []);
@@ -447,12 +448,13 @@ export default function POSBillingView({
     const effectiveMode = orderMode === 'TAKEAWAY' && isTakeawayEligible ? 'TAKEAWAY' : 'DINE_IN';
     const packingFee = effectiveMode === 'TAKEAWAY' ? Math.max(0, Number(product.takeawayPackingCharge || 0)) : 0;
     const addonsList = Array.isArray(chosenAddons) ? chosenAddons : [];
-    const addonsTotal = addonsList.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+    const addonsTotal = addonsList.reduce((sum, a) => sum + (Number(a.price) || 0) * (Number(a.qty) || 1), 0);
     const baseUnitPrice = Number(product.dineInPrice || product.price || 0);
     const effectiveUnitPrice = baseUnitPrice + addonsTotal;
-    const addonKey = addonsList.map(a => a.name).sort().join('|');
+    const formatAddonLabel = (a) => ((Number(a.qty) || 1) > 1 ? `${Number(a.qty)}x ${a.name}` : a.name);
+    const addonKey = addonsList.map(a => `${a.name}:${Number(a.qty) || 1}`).sort().join('|');
     const displayName = addonsList.length > 0
-      ? `${product.name} (+ ${addonsList.map(a => a.name).join(', ')})`
+      ? `${product.name} (+ ${addonsList.map(formatAddonLabel).join(', ')})`
       : product.name;
     const cartKey = `${product.id}__${effectiveMode}__${addonKey}`;
 
@@ -1636,8 +1638,13 @@ export default function POSBillingView({
       {diningChoiceDish && typeof document !== 'undefined' && createPortal((() => {
         const activeAddons = getActiveAddons(diningChoiceDish);
         const isTakeawayCat = TAKEAWAY_PACKING_CATEGORY_IDS.has(diningChoiceDish.categoryId);
-        const chosenAddons = activeAddons.filter((_, idx) => selectedAddonIndices.includes(idx));
-        const addonsTotal = chosenAddons.reduce((sum, a) => sum + (Number(a.price) || 0), 0);
+        const chosenAddons = activeAddons
+          .map((addon, idx) => ({
+            ...addon,
+            qty: Math.max(0, Number(selectedAddonQtyByIdx[idx] || 0))
+          }))
+          .filter((a) => a.qty > 0);
+        const addonsTotal = chosenAddons.reduce((sum, a) => sum + (Number(a.price) || 0) * a.qty, 0);
         const basePrice = Number(diningChoiceDish.price || 0);
         const itemWithAddonsTotal = basePrice + addonsTotal;
         const takeawayPackAmt = isTakeawayCat ? Number(diningChoiceDish.takeawayPackingCharge || 0) : 0;
@@ -1698,7 +1705,9 @@ export default function POSBillingView({
                   </p>
                   <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
                     {activeAddons.map((addon, idx) => {
-                      const isChecked = selectedAddonIndices.includes(idx);
+                      const addonQty = Math.max(0, Number(selectedAddonQtyByIdx[idx] || 0));
+                      const isChecked = addonQty > 0;
+                      const unitAddonPrice = Number(addon.price || 0);
                       return (
                         <label
                           key={addon.id || idx}
@@ -1713,17 +1722,74 @@ export default function POSBillingView({
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => {
-                                setSelectedAddonIndices(prev =>
-                                  prev.includes(idx) ? prev.filter(i => i !== idx) : [...prev, idx]
-                                );
+                                setSelectedAddonQtyByIdx(prev => {
+                                  const next = { ...prev };
+                                  if (next[idx] > 0) {
+                                    delete next[idx];
+                                  } else {
+                                    next[idx] = 1;
+                                  }
+                                  return next;
+                                });
                               }}
                               className="w-4 h-4 accent-[#0f3823] rounded cursor-pointer shrink-0"
                             />
                             <span className="font-bold truncate">{addon.name}</span>
                           </div>
-                          <span className="font-mono font-black text-emerald-800 shrink-0">
-                            +₹{Number(addon.price || 0).toFixed(2)}
-                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isChecked && (
+                              <div
+                                className="flex items-center gap-1 bg-white border border-emerald-400 rounded-lg px-1 py-0.5 shadow-2xs"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`Decrease ${addon.name}`}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setSelectedAddonQtyByIdx(prev => {
+                                      const next = { ...prev };
+                                      const cur = Number(next[idx] || 0);
+                                      if (cur <= 1) {
+                                        delete next[idx];
+                                      } else {
+                                        next[idx] = cur - 1;
+                                      }
+                                      return next;
+                                    });
+                                  }}
+                                  className="w-5 h-5 rounded-md flex items-center justify-center font-black text-xs text-[#0f3823] hover:bg-emerald-100 cursor-pointer"
+                                >
+                                  -
+                                </button>
+                                <span className="w-4 text-center font-mono font-black text-xs text-[#11291f]">
+                                  {addonQty}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Increase ${addon.name}`}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setSelectedAddonQtyByIdx(prev => ({
+                                      ...prev,
+                                      [idx]: Number(prev[idx] || 0) + 1
+                                    }));
+                                  }}
+                                  className="w-5 h-5 rounded-md flex items-center justify-center font-black text-xs text-[#0f3823] hover:bg-emerald-100 cursor-pointer"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            )}
+                            <span className="font-mono font-black text-emerald-800 shrink-0">
+                              +₹{(unitAddonPrice * (addonQty || 1)).toFixed(2)}
+                            </span>
+                          </div>
                         </label>
                       );
                     })}
