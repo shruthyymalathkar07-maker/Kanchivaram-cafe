@@ -463,19 +463,21 @@ export default function AddMenuItemModal({
                     </select>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div>
-                      <label className="font-extrabold text-[#11291f] block mb-1">Serving Qty</label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        value={servingQty}
-                        onChange={(e) => setServingQty(e.target.value)}
-                        placeholder="1"
-                        className="w-full px-2.5 py-2 bg-white border border-[#cabb9e] rounded-xl font-mono font-bold text-[#11291f] focus:outline-none"
-                      />
-                    </div>
+                  <div className={productToEdit ? '' : 'grid grid-cols-2 gap-1.5'}>
+                    {!productToEdit && (
+                      <div>
+                        <label className="font-extrabold text-[#11291f] block mb-1">Serving Qty</label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={servingQty}
+                          onChange={(e) => setServingQty(e.target.value)}
+                          placeholder="1"
+                          className="w-full px-2.5 py-2 bg-white border border-[#cabb9e] rounded-xl font-mono font-bold text-[#11291f] focus:outline-none"
+                        />
+                      </div>
+                    )}
                     <div>
                       <label className="font-extrabold text-[#11291f] block mb-1">Unit</label>
                       <select
